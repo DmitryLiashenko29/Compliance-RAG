@@ -4,7 +4,26 @@ A modular **Terms-of-Service & Official Policy RAG Agent** organized into clearl
 
 ---
 
-## 1. Folder & File Navigation Guide
+## 1. Architecture Overview
+
+```mermaid
+flowchart TD
+    DOCS["Official Policies (.pdf / .md / .txt / .html)"] --> DA["Data Agent (LegalChunker + Metadata)"]
+    DA --> JSON["Canonical JSON + manifest.json"]
+    JSON --> IDX["ToSStore Index (Vectorstore + Cached BM25Okapi)"]
+
+    Q["User Compliance Question"] --> P["Planner Agent (DAG Decomposition + version_mode)"]
+    P --> R["Retriever Agent (Hybrid Vector + BM25 RRF + Version Router)"]
+    IDX --> R
+    R --> C["Critic Agent (Sufficiency & Version Conflict Check)"]
+    C -->|"search_more (attempts < 2)"| R
+    C -->|"pass / clarify / insufficient"| A["Answer Agent (Grounded Synthesis + [1], [2] Citations)"]
+    A --> OUT["Cited Answer & Version Audit"]
+```
+
+---
+
+## 2. Folder & File Navigation Guide
 
 ```text
 Compliance-RAG-main/
@@ -37,7 +56,7 @@ Compliance-RAG-main/
 │   ├── retriever_agent/                        # [Part 2b: Version Routing & Hybrid Retrieval]
 │   │   ├── retriever_agent.py                  # RetrieverAgent (+ RetrieverAgent.from_json(path), min_score filter)
 │   │   ├── baseline_rag.py                     # Non-agentic baseline RAG on local Qwen for evaluation comparison
-│   │   └── calibrate.py                        # Similarity threshold calibration script on local embeddings
+│   │   └── calibrate.py                        # Threshold calibration sweep (0.10..0.90) -> eval/results/calibration.json
 │   │
 │   ├── critic_agent/                           # [Part 3a: Sufficiency & Version Critic]
 │   │   ├── critic_agent.py                     # CriticAgent + CriticVerdict (pass | search_more | clarify | insufficient)
@@ -46,13 +65,54 @@ Compliance-RAG-main/
 │   │
 │   └── answer_agent/                           # [Part 3b: Grounded Cited Answer Synthesis]
 │       └── answer_agent.py                     # AnswerAgent: strictly grounded answer with [1], [2] clause citations
+├── eval/                                       # Evaluation, benchmarks & failure analysis
+│   ├── metrics.py                              # Retrieval, span, citation, faithfulness, conflict & abstention metrics
+│   ├── run_evaluation.py                       # 3-way ablation runner -> summary.json, per_question.csv, metrics_table.md, failure_analysis.md
+│   ├── run_legalbench_rag.py                   # LegalBench-RAG-mini (PrivacyQA) span-level evaluator vs paper baselines
+│   └── results/                                # Evaluation artifacts & calibration curve
 └── tests/
-    └── test_pipeline.py                        # Full test suite covering every separated module, JSON hand-off & Web API
+    ├── test_pipeline.py                        # End-to-end pipeline, JSON hand-off & Web API tests
+    ├── test_metrics.py                         # Unit tests for every metric in eval/metrics.py (offline)
+    └── test_agents.py                          # Unit tests for Planner/Critic/Router, calibration & 3-way smoke test (offline)
 ```
 
 ---
 
-## 2. Document Agent JSON Hand-Off Contract
+## 3. Quickstart & Reproducibility
+
+```bash
+# Install dependencies
+pip install -r requirements.txt
+
+# Run tests
+python -m unittest discover -s tests -v
+pytest -v
+
+# Calibrate similarity/abstention threshold
+python -m compliance_rag.retriever_agent.calibrate --apply
+
+# Run 3-way ablation evaluation
+python -m eval.run_evaluation --modes baseline no_critic full_agentic --dataset compliance_rag/critic_agent/benchmark.json --output-dir eval/results --seed 42
+python -m eval.run_evaluation --modes baseline no_critic full_agentic --limit 5 --offline-mock --embeddings hash
+
+# Run LegalBench-RAG-mini (PrivacyQA) evaluation
+python -m eval.run_legalbench_rag
+python -m eval.run_legalbench_rag --fixture --embeddings hash
+
+# Launch web demo
+python app.py
+```
+
+Generated artifacts in `eval/results/`:
+- `summary.json` — aggregate metrics per mode and per question category
+- `per_question.csv` — row-by-row predictions, retrieved chunks, citations, scores, latency, and errors
+- `metrics_table.md` — `Baseline` vs `No Critic` vs `Full Agentic` vs `KP1 Target` (+ `LegalBench-RAG PrivacyQA` vs published baselines from `arxiv:2408.10343`)
+- `failure_analysis.md` — top 10 worst-performing / failed queries categorized with the Isaacus Legal RAG Bench taxonomy (`Retrieval Failure`, `Reasoning / Conflict Failure`, `Hallucination / Citation Error`, `False Refusal / Missed Abstention`)
+- `calibration.json` — abstention P/R/F1 threshold sweep curve and optimal threshold
+
+---
+
+## 4. Document Agent JSON Hand-Off Contract
 
 Whenever a document is processed via `DocumentAgent`, `python -m compliance_rag.data_agent.pipeline`, or Web UI upload (`POST /api/upload`), the Document Agent writes a canonical JSON file to `data/processed/<company>/<document>__<version>.json` and registers it in `data/processed/manifest.json`:
 
@@ -87,7 +147,7 @@ Downstream agents consume these JSON files directly:
 
 ---
 
-## 3. Run Locally (Python 3.12 `.venv`)
+## 5. Run Locally (Python 3.12 `.venv`)
 
 ```powershell
 # Optional: pick Qwen/Qwen3-4B (default), Qwen/Qwen3-1.7B, or Qwen/Qwen3-0.6B
@@ -102,9 +162,24 @@ $env:LOCAL_LLM_MODEL = "Qwen/Qwen3-1.7B"
 
 Open **http://127.0.0.1:8000** in your browser.
 
+### Share Public Link (Team / Defense)
+
+Add `--share` (or run `.\share_public.ps1`) to automatically open a temporary public `https://....trycloudflare.com` URL that teammates and your professor can open in any browser:
+
+```powershell
+# Option 1: Using local Ollama on your PC
+.\share_public.ps1
+
+# Option 2: Using a Colab Ollama tunnel URL
+.\share_public.ps1 -OllamaUrl "https://YOUR-COLAB-TUNNEL.trycloudflare.com"
+
+# Option 3: Direct Python command (works on Windows PC and Google Colab!)
+.\.venv\Scripts\python.exe app.py --share
+```
+
 ---
 
-## 4. Run on Google Colab (T4 GPU)
+## 6. Run on Google Colab (T4 GPU)
 
 ```python
 !pip install -q -r requirements.txt

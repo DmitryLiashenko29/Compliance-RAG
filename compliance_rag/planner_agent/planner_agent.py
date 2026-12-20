@@ -18,6 +18,10 @@ _VERSION_HINT_RE = re.compile(
     r"changed?|diff\w*|compar\w*|version\w*|edition\w*|previous\w*|r1|r2|y1|y2|202\d)\b",
     re.IGNORECASE,
 )
+_MULTI_PART_RE = re.compile(
+    r"(?:\b(?:and|vs\.?|versus|both|difference|compare|одновременно|различ\w*|отлич\w*|сравн\w*)\b|\s+и\s+|;)",
+    re.IGNORECASE,
+)
 
 PLANNER_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -166,6 +170,16 @@ class PlannerAgent:
                 )
         return normalized
 
+    def _is_simple_single_query(self, question: str, history: list[dict[str, str]] | None) -> bool:
+        """Fast-path: skip Planner LLM call for short, standalone, single-fact questions."""
+        if history:
+            return False
+        if len(question) > 140:
+            return False
+        if _VERSION_HINT_RE.search(question) or _MULTI_PART_RE.search(question):
+            return False
+        return True
+
     def plan_with_mode(
         self,
         user_question: str,
@@ -173,6 +187,9 @@ class PlannerAgent:
     ) -> tuple[list[dict[str, Any]], Literal["latest", "all"]]:
         """Return (ordered_plan_steps, version_mode)."""
         question = user_question.strip()
+        if self._is_simple_single_query(question, history):
+            return self._fallback_plan(question), "latest"
+
         chain = PLANNER_PROMPT | self.llm
         raw_msg = chain.invoke({"history_text": _format_history(history), "question": question})
         raw_text = raw_msg.content if isinstance(raw_msg.content, str) else str(raw_msg.content)

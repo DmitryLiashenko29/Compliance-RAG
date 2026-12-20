@@ -19,16 +19,20 @@ from typing import Any
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 
-_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+_THINK_RE = re.compile(r"<(?:think|thinking|thought|reasoning)>.*?</(?:think|thinking|thought|reasoning)>", re.DOTALL | re.IGNORECASE)
+_CLOSE_THINK_RE = re.compile(r"</(?:think|thinking|thought|reasoning)>", re.IGNORECASE)
+_OPEN_THINK_RE = re.compile(r"<(?:think|thinking|thought|reasoning)>", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 
 def strip_thinking(text: str) -> str:
-    """Remove <think>...</think> blocks emitted by Qwen3 reasoning models."""
+    """Remove paired, orphan-closing, and unclosed <think> blocks emitted by Qwen3 models."""
     text = _THINK_RE.sub("", text)
-    # Handle unclosed <think> if max_new_tokens cut off early
-    if "<think>" in text:
-        text = text.split("<think>", 1)[0]
+    if _CLOSE_THINK_RE.search(text):
+        text = _CLOSE_THINK_RE.split(text)[-1]
+    open_m = _OPEN_THINK_RE.search(text)
+    if open_m:
+        text = text[: open_m.start()]
     return text.strip()
 
 
@@ -61,35 +65,71 @@ def extract_json(raw: str) -> dict[str, Any] | None:
 def get_llm(
     model_name: str | None = None,
     backend: str | None = None,
-    max_new_tokens: int = 512,
+    max_new_tokens: int = 768,
 ) -> BaseChatModel:
     """Load the local lightweight chat model once and reuse across all graph nodes.
 
     Env vars:
-      LOCAL_LLM_BACKEND: "huggingface" (default, ideal for Google Colab) | "ollama"
-      LOCAL_LLM_MODEL:   HuggingFace repo id (default "Qwen/Qwen3-4B", or
-                         "Qwen/Qwen3-1.7B" / "Qwen/Qwen3-0.6B" for low RAM/CPU)
+      LOCAL_LLM_BACKEND: "huggingface" (default) | "ollama" | "openai_compatible"
+                         (use "openai_compatible" for vLLM / ninfer / SGLang on Colab G4/A100/L4)
+      LOCAL_LLM_MODEL:   Model id (e.g. "Qwen/Qwen3-4B", "qwen3:4b", "Qwen4-35B-A3B")
+      LLM_BASE_URL:      OpenAI-compatible base URL (e.g. "https://xxxx.trycloudflare.com/v1")
+      LLM_API_KEY:       Bearer token for OpenAI-compatible server (default "local")
     """
     backend = (backend or os.getenv("LOCAL_LLM_BACKEND", "huggingface")).lower().strip()
+
+    if backend == "openai_compatible":
+        from langchain_openai import ChatOpenAI
+
+        chosen = model_name or os.getenv("LOCAL_LLM_MODEL", "Qwen/Qwen3-4B")
+        base_url = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1").rstrip("/")
+        api_key = os.getenv("LLM_API_KEY", "local")
+        return ChatOpenAI(
+            model=chosen,
+            base_url=base_url,
+            api_key=api_key,
+            temperature=0,
+            max_tokens=max_new_tokens,
+            timeout=120,
+            max_retries=2,
+        )
 
     if backend == "ollama":
         from langchain_ollama import ChatOllama
 
         chosen = model_name or os.getenv("LOCAL_LLM_MODEL", "qwen3:4b")
         base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-        extra_kwargs: dict[str, Any] = {}
         if "qwen3" in chosen.lower():
-            extra_kwargs["reasoning"] = False
+            class _NoThinkChatOllama(ChatOllama):
+                def _chat_params(self, messages: list[Any], stop: list[str] | None = None, **kwargs: Any) -> dict[str, Any]:
+                    params = super()._chat_params(messages, stop=stop, **kwargs)
+                    params["think"] = False
+                    msgs = params.get("messages") or []
+                    for msg in reversed(msgs):
+                        if msg.get("role") == "user" and isinstance(msg.get("content"), str):
+                            if "/no_think" not in msg["content"]:
+                                msg["content"] = f"{msg['content']}\n/no_think"
+                            break
+                    return params
+
+            return _NoThinkChatOllama(
+                model=chosen,
+                base_url=base_url,
+                temperature=0,
+                num_predict=max_new_tokens,
+                reasoning=False,
+            )
         return ChatOllama(
             model=chosen,
             base_url=base_url,
             temperature=0,
             num_predict=max_new_tokens,
-            **extra_kwargs,
         )
 
     if backend != "huggingface":
-        raise ValueError(f"Unsupported LOCAL_LLM_BACKEND={backend!r}. Use 'huggingface' or 'ollama'.")
+        raise ValueError(
+            f"Unsupported LOCAL_LLM_BACKEND={backend!r}. Use 'huggingface', 'ollama', or 'openai_compatible'."
+        )
 
     import torch
     from langchain_huggingface import ChatHuggingFace, HuggingFacePipeline
@@ -138,8 +178,29 @@ def get_embeddings(
     model_name: str | None = None,
     backend: str | None = None,
 ) -> Embeddings:
-    """Load local multilingual embeddings (default: Qwen/Qwen3-Embedding-0.6B)."""
-    backend = (backend or os.getenv("LOCAL_EMBED_BACKEND", os.getenv("LOCAL_LLM_BACKEND", "huggingface"))).lower().strip()
+    """Load local multilingual embeddings (default: Qwen/Qwen3-Embedding-0.6B).
+
+    Note: When LOCAL_LLM_BACKEND='openai_compatible' (e.g. vLLM / ninfer serving only chat),
+    embeddings default to local 'huggingface' unless LOCAL_EMBED_BACKEND or EMBED_BASE_URL is set.
+    """
+    llm_backend = os.getenv("LOCAL_LLM_BACKEND", "huggingface").lower().strip()
+    default_embed_backend = "huggingface" if llm_backend == "openai_compatible" else llm_backend
+    backend = (backend or os.getenv("LOCAL_EMBED_BACKEND", default_embed_backend)).lower().strip()
+
+    if backend == "openai_compatible":
+        from langchain_openai import OpenAIEmbeddings
+
+        chosen = model_name or os.getenv("LOCAL_EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B")
+        base_url = os.getenv("EMBED_BASE_URL", os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1")).rstrip("/")
+        api_key = os.getenv("EMBED_API_KEY", os.getenv("LLM_API_KEY", "local"))
+        return OpenAIEmbeddings(
+            model=chosen,
+            base_url=base_url,
+            api_key=api_key,
+            check_embedding_ctx_length=False,
+            request_timeout=60,
+            max_retries=2,
+        )
 
     if backend == "ollama":
         from langchain_ollama import OllamaEmbeddings

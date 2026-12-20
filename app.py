@@ -10,9 +10,18 @@ Provides a minimal, clean web interface where a user can:
 from __future__ import annotations
 
 import argparse
+import atexit
 import logging
 import os
+import platform
+import re
 import shutil
+import stat
+import subprocess
+import threading
+import time
+import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +61,90 @@ def get_graph():
     return _rag_graph
 
 
+_FALLBACK_RU_ANSWER = (
+    "Не удалось сформировать итоговый ответ. Пожалуйста, уточните вопрос или повторите запрос."
+)
+_PAIRED_THINK_RE = re.compile(
+    r"<(?:think|thinking|thought|reasoning)>.*?</(?:think|thinking|thought|reasoning)>",
+    re.DOTALL | re.IGNORECASE,
+)
+_CLOSE_THINK_RE = re.compile(r"</(?:think|thinking|thought|reasoning)>", re.IGNORECASE)
+_OPEN_THINK_RE = re.compile(r"<(?:think|thinking|thought|reasoning)>", re.IGNORECASE)
+_THINK_HEADER_RE = re.compile(
+    r"^\s*(?:\*\*|#{1,4}\s*)?(?:Thinking Process|Thought Process|Reasoning Process|Chain of Thought|Internal Reasoning|Thinking|Reasoning)\s*:?\*{0,2}\s*(?:\r?\n|$)",
+    re.IGNORECASE,
+)
+_ANSWER_DELIM_RE = re.compile(
+    r"(?:^|\r?\n)\s*(?:\*\*|#{1,4}\s*)?(?:Final Answer|Final Response|Answer|Response|Итоговый ответ|Ответ)\s*:?\*{0,2}\s*(?:\r?\n|\s+)",
+    re.IGNORECASE,
+)
+_META_STEP_RE = re.compile(
+    r"^\s*(?:(?:\d+\.|[-*•])\s*(?:\*\*)?(?:Analyze|Understand|Identify|Check|Review|Examine|Evaluate|Draft|Formulate|Synthesize|Verify|Note|Constraint|Rule|Question|Context|Evidence|Step|Input|Goal|Task|Plan|Language|Citation|Tone|Output)\b|"
+    r"(?:Let me|Let's|The user|User is asking|User asks|Based on the|According to the instructions|I need to|I should|I will|Wait,|First,|Next,|Now,|Okay,|Looking at|Reviewing|Checking)\b)",
+    re.IGNORECASE,
+)
+
+
+def sanitize_answer_output(text: Any) -> str:
+    """Strip LLM thinking/reasoning blocks from web answers without touching normal replies."""
+    if text is None:
+        return ""
+    if not isinstance(text, str):
+        text = str(text)
+    if not text.strip():
+        return ""
+
+    cleaned = text
+    had_thinking = False
+
+    # 1. Remove paired <think>...</think> and variant tags
+    new_cleaned, count = _PAIRED_THINK_RE.subn("", cleaned)
+    if count > 0:
+        had_thinking = True
+        cleaned = new_cleaned
+
+    # 2. Handle orphan closing tags (e.g. prompt already ended with <think>)
+    close_matches = list(_CLOSE_THINK_RE.finditer(cleaned))
+    if close_matches:
+        had_thinking = True
+        cleaned = cleaned[close_matches[-1].end() :]
+
+    # 3. Handle unclosed opening tags (truncated mid-thinking)
+    open_match = _OPEN_THINK_RE.search(cleaned)
+    if open_match:
+        had_thinking = True
+        cleaned = cleaned[: open_match.start()]
+
+    # 4. Handle untagged "Thinking Process:" / "Reasoning:" preambles
+    header_match = _THINK_HEADER_RE.match(cleaned)
+    if header_match:
+        had_thinking = True
+        body = cleaned[header_match.end() :]
+        delim_matches = list(_ANSWER_DELIM_RE.finditer(body))
+        if delim_matches:
+            cleaned = body[delim_matches[-1].end() :]
+        else:
+            paragraphs = [p.strip() for p in re.split(r"\r?\n\s*\r?\n", body) if p.strip()]
+            idx = 0
+            while idx < len(paragraphs) and _META_STEP_RE.match(paragraphs[idx]):
+                idx += 1
+            cleaned = "\n\n".join(paragraphs[idx:]) if idx < len(paragraphs) else ""
+
+    if had_thinking:
+        cleaned = re.sub(r"^\s*---+\s*", "", cleaned)
+        cleaned = re.sub(
+            r"^\s*(?:\*\*|#{1,4}\s*)?(?:Final Answer|Final Response|Answer|Итоговый ответ|Ответ)\s*:\*{0,2}\s*",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+
+    cleaned = cleaned.strip()
+    if had_thinking and not cleaned:
+        return _FALLBACK_RU_ANSWER
+    return cleaned
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1)
     company: str | None = None
@@ -61,16 +154,23 @@ class AskRequest(BaseModel):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 @app.get("/api/config")
 def get_config() -> dict[str, Any]:
-    backend = os.getenv("LOCAL_LLM_BACKEND", "huggingface")
+    backend = os.getenv("LOCAL_LLM_BACKEND", "huggingface").lower().strip()
+    embed_backend = os.getenv(
+        "LOCAL_EMBED_BACKEND",
+        "huggingface" if backend == "openai_compatible" else backend,
+    ).lower().strip()
     default_llm = "qwen3:4b" if backend == "ollama" else "Qwen/Qwen3-4B"
-    default_emb = "qwen3-embedding:0.6b" if backend == "ollama" else "Qwen/Qwen3-Embedding-0.6B"
+    default_emb = "qwen3-embedding:0.6b" if embed_backend == "ollama" else "Qwen/Qwen3-Embedding-0.6B"
     return {
-        "backend": backend,
+        "backend": f"{backend} (embed: {embed_backend})" if embed_backend != backend else backend,
         "llm_model": os.getenv("LOCAL_LLM_MODEL", default_llm),
         "embed_model": os.getenv("LOCAL_EMBED_MODEL", default_emb),
     }
@@ -88,7 +188,7 @@ def get_document_json(doc_id: str = Query(..., min_length=1)) -> JSONResponse:
     """Return the canonical DocumentAgent JSON hand-off payload for an indexed document."""
     matching_docs = [d for d in store.chunks.values() if d.metadata.get("doc_id") == doc_id]
     if not matching_docs:
-        raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found.")
+        raise HTTPException(status_code=404, detail=f"Документ {doc_id!r} не найден.")
 
     saved_path = matching_docs[0].metadata.get("json_path", "")
     if saved_path and Path(saved_path).is_file():
@@ -137,7 +237,7 @@ def upload_document(
         filename = Path(file.filename or "document.txt").name
         suffix = Path(filename).suffix.lower()
         if suffix not in LOADERS:
-            raise HTTPException(status_code=400, detail=f"Supported formats: {', '.join(sorted(LOADERS))}")
+            raise HTTPException(status_code=400, detail=f"Поддерживаемые форматы: {', '.join(sorted(LOADERS))}")
 
         company_clean = company.strip() or Path(filename).stem.split("_")[0] or "Uploaded"
         doc_clean = doc_name.strip() or Path(filename).stem
@@ -158,7 +258,7 @@ def upload_document(
             force=True,
         )
         if not pkg.chunks:
-            raise HTTPException(status_code=400, detail="No readable text found in uploaded document.")
+            raise HTTPException(status_code=400, detail="В загруженном документе не удалось извлечь читаемый текст.")
 
         summary = store.add_package(pkg, json_path=json_path)
         return {
@@ -195,38 +295,179 @@ def seed_demo() -> dict[str, Any]:
 def remove_document(doc_id: str) -> dict[str, Any]:
     removed = store.delete_document(doc_id)
     if removed == 0:
-        raise HTTPException(status_code=404, detail=f"Document {doc_id!r} not found.")
+        raise HTTPException(status_code=404, detail=f"Документ {doc_id!r} не найден.")
     return {"status": "ok", "removed_chunks": removed}
+
+
+_ASK_JOB_TTL_SECONDS = 900.0
+_ask_jobs: dict[str, dict[str, Any]] = {}
+_ask_jobs_lock = threading.Lock()
+
+
+def _prune_ask_jobs() -> None:
+    now = time.monotonic()
+    expired = [
+        jid for jid, info in _ask_jobs.items()
+        if now - info.get("created_at", now) > _ASK_JOB_TTL_SECONDS
+    ]
+    for jid in expired:
+        _ask_jobs.pop(jid, None)
+
+
+def _format_exception_detail(exc: Exception) -> str:
+    """Convert raw HTML / proxy timeout exceptions into clean Russian messages."""
+    raw = str(exc or "")
+    low = raw.lower()
+    is_html = "<!doctype html" in low or "<html" in low
+    if "1033" in low or "tunnel_error" in low or "status code: 530" in low:
+        return "Туннель Ollama (Colab) отключён или URL устарел (Error 1033). Скопируйте новый URL из Colab и перезапустите app.py."
+    if is_html and ("524" in low or "504" in low or "timeout" in low):
+        return "Превышено время ожидания ответа от модели (тайм-аут). Попробуйте повторить запрос."
+    if is_html and ("502" in low or "503" in low):
+        return "Сервер модели временно недоступен (ошибка шлюза). Попробуйте через несколько секунд."
+    if is_html:
+        return "Сервер модели вернул некорректный ответ (HTML). Попробуйте повторить запрос."
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _execute_ask(req: AskRequest) -> dict[str, Any]:
+    graph = get_graph()
+    result = graph.invoke(
+        {
+            "question": req.question.strip(),
+            "company": req.company or None,
+            "doc_id": req.doc_id or None,
+            "history": req.history,
+        }
+    )
+    return {
+        "answer": sanitize_answer_output(result.get("answer", "")),
+        "plan_steps": result.get("plan_steps", []),
+        "sub_queries": result.get("sub_queries", []),
+        "version_mode": result.get("version_mode", "latest"),
+        "critic_decision": result.get("critic_decision", "pass"),
+        "critic_reason": result.get("critic_reason", ""),
+        "version_relation": result.get("version_relation", "none"),
+        "attempts": result.get("attempts", 1),
+        "sources": result.get("evidence", []),
+    }
 
 
 @app.post("/api/ask")
 def ask_question(req: AskRequest) -> dict[str, Any]:
     try:
-        graph = get_graph()
-        result = graph.invoke(
-            {
-                "question": req.question.strip(),
-                "company": req.company or None,
-                "doc_id": req.doc_id or None,
-                "history": req.history,
-            }
-        )
-        return {
-            "answer": result.get("answer", ""),
-            "plan_steps": result.get("plan_steps", []),
-            "sub_queries": result.get("sub_queries", []),
-            "version_mode": result.get("version_mode", "latest"),
-            "critic_decision": result.get("critic_decision", "pass"),
-            "critic_reason": result.get("critic_reason", ""),
-            "version_relation": result.get("version_relation", "none"),
-            "attempts": result.get("attempts", 1),
-            "sources": result.get("evidence", []),
-        }
+        return _execute_ask(req)
     except HTTPException:
         raise
     except Exception as exc:
         logging.exception("Error in /api/ask")
-        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
+        raise HTTPException(status_code=500, detail=_format_exception_detail(exc)) from exc
+
+
+@app.post("/api/ask-async")
+def start_ask_job(req: AskRequest) -> dict[str, Any]:
+    job_id = uuid.uuid4().hex
+    with _ask_jobs_lock:
+        _prune_ask_jobs()
+        _ask_jobs[job_id] = {"status": "running", "created_at": time.monotonic()}
+
+    def _worker() -> None:
+        try:
+            payload = _execute_ask(req)
+            with _ask_jobs_lock:
+                _ask_jobs[job_id] = {
+                    "status": "done",
+                    "result": payload,
+                    "created_at": time.monotonic(),
+                }
+        except Exception as exc:
+            logging.exception("Error in /api/ask-async worker")
+            with _ask_jobs_lock:
+                _ask_jobs[job_id] = {
+                    "status": "error",
+                    "detail": _format_exception_detail(exc),
+                    "created_at": time.monotonic(),
+                }
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"job_id": job_id, "status": "running"}
+
+
+@app.get("/api/ask-status/{job_id}")
+def get_ask_status(job_id: str) -> dict[str, Any]:
+    with _ask_jobs_lock:
+        _prune_ask_jobs()
+        job = _ask_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Запрос не найден или устарел.")
+        status = job.get("status", "running")
+        if status == "done":
+            _ask_jobs.pop(job_id, None)
+            return {"status": "done", "result": job["result"]}
+        if status == "error":
+            _ask_jobs.pop(job_id, None)
+            return {"status": "error", "detail": job.get("detail", "Не удалось получить ответ.")}
+        return {"status": "running"}
+
+
+def _ensure_cloudflared() -> str:
+    """Locate cloudflared on PATH or download it once into data/bin/."""
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+
+    bin_dir = DATA_DIR / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    is_win = platform.system().lower() == "windows"
+    exe_name = "cloudflared.exe" if is_win else "cloudflared"
+    target = bin_dir / exe_name
+    if target.is_file():
+        return str(target)
+
+    url = (
+        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+        if is_win
+        else "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+    )
+    print(f"[Share] Downloading cloudflared from {url}...", flush=True)
+    urllib.request.urlretrieve(url, str(target))
+    if not is_win:
+        target.chmod(target.stat().st_mode | stat.S_IEXEC)
+    return str(target)
+
+
+def _start_cloudflare_tunnel(port: int) -> None:
+    """Expose local FastAPI port via a temporary public trycloudflare.com HTTPS URL."""
+    exe = _ensure_cloudflared()
+    proc = subprocess.Popen(
+        [exe, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    atexit.register(lambda: proc.terminate() if proc.poll() is None else None)
+
+    url_re = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+
+    def _watch() -> None:
+        assert proc.stdout is not None
+        announced = False
+        for line in proc.stdout:
+            if not announced:
+                m = url_re.search(line)
+                if m:
+                    announced = True
+                    public_url = m.group(0)
+                    print(
+                        "\n" + "=" * 62 + "\n"
+                        f"  PUBLIC SHARE URL (Team / Defense):\n  {public_url}\n"
+                        + "=" * 62 + "\n",
+                        flush=True,
+                    )
+
+    threading.Thread(target=_watch, daemon=True).start()
 
 
 def main() -> None:
@@ -237,6 +478,7 @@ def main() -> None:
     parser.add_argument("--ingest-ota", help="Pre-index an OpenTermsArchive pga-versions git clone")
     parser.add_argument("--services", nargs="*", help="Filter OpenTermsArchive services (e.g. Reddit YouTube)")
     parser.add_argument("--seed-demo", action="store_true", help="Seed sample Reddit & YouTube ToS corpus")
+    parser.add_argument("--share", action="store_true", help="Open a public Cloudflare Quick Tunnel URL for team/defense")
     args = parser.parse_args()
 
     if args.seed_demo:
@@ -255,9 +497,12 @@ def main() -> None:
         info = store.add_documents(chunks)
         print(f"Indexed OpenTermsArchive repo: {info['added_chunks']} chunks")
 
+    if args.share:
+        _start_cloudflare_tunnel(args.port)
+
     import uvicorn
 
-    print(f"\nStarting Compliance ToS RAG on http://{args.host}:{args.port}")
+    print(f"\nStarting Compliance ToS RAG on http://{args.host}:{args.port}", flush=True)
     print("Tip (Google Colab): from google.colab import output; output.serve_kernel_port_as_window(8000)")
     uvicorn.run(app, host=args.host, port=args.port)
 

@@ -256,7 +256,7 @@ class ComplianceRAGTests(unittest.TestCase):
             test_doc_agent = DocumentAgent(output_dir=tmp_path / "processed")
             mock_llm = ScriptedQwenMock(
                 replies=[
-                    '{"version_mode": "latest", "sub_queries": ["refund policy 14 days"]}',
+                    # Simple single-fact question uses Planner fast-path (skips Planner LLM call!)
                     '{"decision": "pass", "reason": "Refund clause found", "version_relation": "none", "follow_up_query": ""}',
                     "Refunds are available within 14 days of purchase [1].",
                 ]
@@ -308,6 +308,160 @@ class ComplianceRAGTests(unittest.TestCase):
                 self.assertEqual(body["critic_decision"], "pass")
                 self.assertIn("14 days", body["answer"])
                 self.assertEqual(body["sources"][0]["clause"], "4.2")
+            finally:
+                web_app.store = orig_store
+                web_app._rag_graph = orig_graph
+                web_app.UPLOADS_DIR = orig_uploads
+                web_app.doc_agent = orig_doc_agent
+
+    def test_web_answer_sanitization_and_russian_ui(self) -> None:
+        from fastapi.testclient import TestClient
+        import app as web_app
+
+        # 1. Paired <think> and <thought> tags
+        self.assertEqual(
+            web_app.sanitize_answer_output("<think>internal</think>Ответ [1]."),
+            "Ответ [1].",
+        )
+        self.assertEqual(
+            web_app.sanitize_answer_output("<thought>check</thought>Ответ [1]."),
+            "Ответ [1].",
+        )
+
+        # 2. Orphan closing </think> tag (e.g. vLLM/SGLang prompt ended with <think>)
+        self.assertEqual(
+            web_app.sanitize_answer_output("Thinking Process:\n1. Analyze...\n</think>\nОтвет [1]."),
+            "Ответ [1].",
+        )
+
+        # 3. Unclosed <think> returns Russian fallback without leaking reasoning
+        fallback = web_app.sanitize_answer_output("<think>truncated reasoning...")
+        self.assertTrue(fallback)
+        self.assertNotIn("<think>", fallback)
+        self.assertNotIn("truncated reasoning", fallback)
+
+        # 4. Untagged "Thinking Process:" preamble without tags
+        untagged = (
+            "Thinking Process:\n\n"
+            "1. **Analyze the Request:** user asks about refunds.\n\n"
+            "2. **Draft:** write a grounded answer.\n\n"
+            "Согласно пункту 4.2, возврат возможен в течение 14 дней [1]."
+        )
+        self.assertEqual(
+            web_app.sanitize_answer_output(untagged),
+            "Согласно пункту 4.2, возврат возможен в течение 14 дней [1].",
+        )
+
+        # 5. Untagged preamble with explicit Final Answer marker
+        with_marker = (
+            "Thinking Process:\n"
+            "Let's check the excerpts carefully.\n"
+            "Final Answer:\n"
+            "Возврат доступен в течение 14 дней [1]."
+        )
+        self.assertEqual(
+            web_app.sanitize_answer_output(with_marker),
+            "Возврат доступен в течение 14 дней [1].",
+        )
+
+        # 6. Normal clean Russian & English answers with numbered lists remain untouched
+        clean_ru = "Согласно пункту 4.2 [1]:\n1. Срок возврата — 14 дней.\n2. Запрос подаётся по email."
+        self.assertEqual(web_app.sanitize_answer_output(clean_ru), clean_ru)
+        clean_en = "Refunds are available within 14 days of purchase [1]."
+        self.assertEqual(web_app.sanitize_answer_output(clean_en), clean_en)
+
+        # 7. Russian web UI without internal agent trace + /api/ask orphan </think> stripping
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            test_store = ToSStore(storage_dir=tmp_path / "store", embeddings=CountingHashEmbeddings())
+            test_doc_agent = DocumentAgent(output_dir=tmp_path / "processed")
+            mock_llm = ScriptedQwenMock(
+                replies=[
+                    '{"decision": "pass", "reason": "Refund clause found", "version_relation": "none", "follow_up_query": ""}',
+                    "Thinking Process:\n1. Check excerpt [1].\n</think>\nВозврат возможен в течение 14 дней [1].",
+                ]
+            )
+            orig_store, orig_graph, orig_uploads, orig_doc_agent = (
+                web_app.store,
+                web_app._rag_graph,
+                web_app.UPLOADS_DIR,
+                web_app.doc_agent,
+            )
+            try:
+                web_app.store = test_store
+                web_app.doc_agent = test_doc_agent
+                web_app._rag_graph = build_rag_graph(store=test_store, llm=mock_llm, top_k=3)
+                web_app.UPLOADS_DIR = tmp_path / "uploads"
+                web_app.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+                client = TestClient(web_app.app)
+                page = client.get("/")
+                self.assertEqual(page.status_code, 200)
+                html = page.text
+                self.assertIn('lang="ru"', html)
+                self.assertIn("Комплаенс-Ассистент", html)
+                self.assertIn("База документов", html)
+                self.assertIn("Загрузка документа", html)
+                self.assertNotIn("Agent Trace", html)
+                self.assertNotIn("Planner:", html)
+                self.assertNotIn("Critic:", html)
+                self.assertNotIn("Plan -> Retrieve -> Critic -> Answer", html)
+
+                tos_md = b"# Acme Terms\n\n## 4.2 Refunds\nFull refund within 14 days of purchase."
+                up = client.post(
+                    "/api/upload",
+                    data={"company": "Acme Corp", "doc_name": "Terms", "version": "2026-01", "is_latest": "true"},
+                    files={"file": ("acme.md", io.BytesIO(tos_md), "text/markdown")},
+                )
+                self.assertEqual(up.status_code, 200)
+                doc_id = up.json()["doc_ids"][0]
+
+                ask_res = client.post(
+                    "/api/ask",
+                    json={"question": "Какой срок возврата?", "company": "Acme Corp", "doc_id": doc_id},
+                )
+                self.assertEqual(ask_res.status_code, 200)
+                answer = ask_res.json()["answer"]
+                self.assertEqual(answer, "Возврат возможен в течение 14 дней [1].")
+                self.assertNotIn("</think>", answer)
+                self.assertNotIn("Thinking Process", answer)
+
+                # Verify async polling flow (/api/ask-async + /api/ask-status/{job_id})
+                import time
+
+                mock_llm.cursor = 0
+                start_res = client.post(
+                    "/api/ask-async",
+                    json={"question": "Какой срок возврата?", "company": "Acme Corp", "doc_id": doc_id},
+                )
+                self.assertEqual(start_res.status_code, 200)
+                job_id = start_res.json()["job_id"]
+                self.assertTrue(job_id)
+
+                poll_body = None
+                for _ in range(50):
+                    poll_res = client.get(f"/api/ask-status/{job_id}")
+                    self.assertEqual(poll_res.status_code, 200)
+                    poll_body = poll_res.json()
+                    if poll_body["status"] != "running":
+                        break
+                    time.sleep(0.02)
+                self.assertIsNotNone(poll_body)
+                self.assertEqual(poll_body["status"], "done")
+                self.assertEqual(poll_body["result"]["answer"], "Возврат возможен в течение 14 дней [1].")
+                self.assertEqual(poll_body["result"]["sources"][0]["clause"], "4.2")
+
+                # Missing job returns Russian 404
+                missing = client.get("/api/ask-status/nonexistent-job")
+                self.assertEqual(missing.status_code, 404)
+                self.assertIn("не найден", missing.json()["detail"])
+
+                # Cloudflare 524 HTML error is converted to clean Russian text
+                cf_msg = web_app._format_exception_detail(
+                    RuntimeError("<!DOCTYPE html><html><title>trycloudflare.com | 524: A timeout occurred</title></html>")
+                )
+                self.assertNotIn("<html", cf_msg.lower())
+                self.assertIn("тайм-аут", cf_msg.lower())
             finally:
                 web_app.store = orig_store
                 web_app._rag_graph = orig_graph

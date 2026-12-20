@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "document": {
+    "title": "YouTube Community Guidelines",
+    "doc_type": "community_guidelines",
+    "language": "en",
+    "summary": "",
+    "doc_id": "youtube/community-guidelines@2023-06-02t0635_y1_d6ddd00",
+    "source": "YouTube/Community Guidelines.md@d6ddd00",
+    "file_type": "md",
+    "content_hash": "3366857b7f0345814a699752e6cb234c3d6564ab09f6c2904cfd6fc0213b87bd",
+    "num_chunks": 1,
+    "company": "YouTube",
+    "document_name": "Community Guidelines",
+    "version": "2023-06-02T0635_Y1_d6ddd00",
+    "document_key": null,
+    "service": "YouTube",
+    "document_type": "Community Guidelines",
+    "version_date": "2023-06-02T0635_Y1_d6ddd00",
+    "valid_until": null,
+    "commit": null,
+    "is_latest": false,
+    "previous_doc_id": null,
+    "removed_sections": [],
+    "processed_at": "2026-12-13T15:20:01.885617+00:00"
+  },
+  "stats": {
+    "total_sections": 1,
+    "total_chunks": 1,
+    "total_chars": 536,
+    "estimated_tokens": 134,
+    "deduplicated_chunks": 0,
+    "processing_ms": 0.27
+  },
+  "chunks": [
+    {
+      "chunk_id": "youtube/community-guidelines@2023-06-02t0635_y1_d6ddd00::0000",
+      "doc_id": "youtube/community-guidelines@2023-06-02t0635_y1_d6ddd00",
+      "chunk_index": 0,
+      "prev_chunk_id": null,
+      "next_chunk_id": null,
+      "text": "YouTube does not allow content advancing false claims that widespread fraud, errors, or glitches changed the outcome of select past national elections, after final election results are officially certified. This policy currently applies to:\n- Any past U.S. Presidential election (for example, false claims that the 2020 U.S. Presidential election was rigged or stolen)\n- The 2021 German federal election\n- The 2014, 2018, and 2022 Brazilian presidential elections\n\nUsers can report suspected violations through YouTube's reporting tool.",
+      "heading_path": [
+        "YouTube Community Guidelines",
+        "Elections Misinformation Policies",
+        "Election Integrity"
+      ],
+      "section_level": 3,
+      "page": null,
+      "char_start": 0,
+      "char_end": 536,
+      "char_count": 536,
+      "line_start": 6,
+      "line_end": 11,
+      "token_estimate": 134,
+      "content_hash": "30cf19bbf57c5b78",
+      "has_table": false,
+      "has_list": true,
+      "subclauses": [],
+      "defined_terms": [],
+      "cross_references": [],
+      "summary": null,
+      "keywords": [
+        "election",
+        "presidential",
+        "youtube",
+        "false",
+        "claims",
+        "past"
+      ],
+      "questions": [],
+      "content_type": "procedure",
+      "context": null,
+      "clause": null,
+      "clause_title": "Election Integrity",
+      "change_status": null
+    }
+  ]
+}

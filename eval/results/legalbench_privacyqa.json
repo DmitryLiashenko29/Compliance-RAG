@@ -1,0 +1,64 @@
+{
+  "benchmark": "LegalBench-RAG-mini (PrivacyQA)",
+  "num_documents": 2,
+  "num_chunks": 5,
+  "num_queries": 3,
+  "is_fixture": true,
+  "embeddings": "hash_fallback",
+  "timestamp": "2026-12-20T12:44:38.041882+00:00",
+  "metrics": {
+    "span_precision_at_4": 0.2824,
+    "span_recall_at_4": 1.0,
+    "span_recall_at_8": 1.0,
+    "mrr": 1.0,
+    "ndcg_at_5": 1.0
+  },
+  "published_baselines": {
+    "PrivacyQA": {
+      "precision_at_4": 0.0641,
+      "recall_at_4": 0.2088,
+      "recall_at_8": 0.3238
+    },
+    "ContractNLI": {
+      "precision_at_4": 0.1253,
+      "recall_at_4": 0.2979,
+      "recall_at_8": 0.4559
+    },
+    "CUAD": {
+      "precision_at_4": 0.0598,
+      "recall_at_4": 0.2792,
+      "recall_at_8": 0.407
+    },
+    "Overall (ALL)": {
+      "precision_at_4": 0.0497,
+      "recall_at_4": 0.213,
+      "recall_at_8": 0.3451
+    }
+  },
+  "per_query": [
+    {
+      "query": "Do you sell my personal information to third parties?",
+      "span_precision_at_4": 0.3163,
+      "span_recall_at_4": 1.0,
+      "span_recall_at_8": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_5": 1.0
+    },
+    {
+      "query": "How long is account data retained after I delete my account?",
+      "span_precision_at_4": 0.2764,
+      "span_recall_at_4": 1.0,
+      "span_recall_at_8": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_5": 1.0
+    },
+    {
+      "query": "Can children under 13 use AppBeta?",
+      "span_precision_at_4": 0.2545,
+      "span_recall_at_4": 1.0,
+      "span_recall_at_8": 1.0,
+      "mrr": 1.0,
+      "ndcg_at_5": 1.0
+    }
+  ]
+}
