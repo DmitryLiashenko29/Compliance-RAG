@@ -60,7 +60,15 @@ class TestAgentsAndEvaluation(unittest.TestCase):
         critic = CriticAgent(llm=ScriptedMockLLM(replies=['{"decision": "pass", "confirmed_evidence_ids": ["c1"], "version_relation": "changed_scope"}']))
         self.assertEqual(critic.evaluate("Any?", evidence=[]).decision, "insufficient")
         ev = [{"chunk_id": "c1", "company": "YouTube", "document": "CG", "version": "Y1", "clause": "Election Integrity", "heading_path": "Election Integrity", "page": -1, "text": "US included"}]
-        self.assertEqual(critic.evaluate("Compare Y1 and Y2", evidence=ev).version_relation, "changed_scope")
+        # A proposed comparison needs support from both editions.
+        incomplete = critic.evaluate("Compare Y1 and Y2", evidence=ev)
+        self.assertEqual((incomplete.decision, incomplete.version_relation), ("search_more", "unknown"))
+        self.assertIn("Y2", incomplete.follow_up_query)
+        second = dict(ev[0], chunk_id="c2", version="Y2", text="Only Germany and Brazil")
+        both = CriticAgent(llm=ScriptedMockLLM(replies=[
+            '{"decision":"pass","confirmed_evidence_ids":["c1","c2"],"version_relation":"changed_scope"}'
+        ])).evaluate("Compare Y1 and Y2", evidence=[*ev, second])
+        self.assertEqual((both.decision, both.version_relation), ("pass", "changed_scope"))
         self.assertEqual(CriticAgent(llm=ScriptedMockLLM(replies=['{"decision": "search_more", "follow_up_query": "more"}'])).evaluate("Missing?", evidence=ev, search_exhausted=True).decision, "insufficient")
 
     def test_calibration_sweep_and_persistence(self) -> None:

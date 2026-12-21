@@ -41,7 +41,8 @@ def _format_evidence(evidence: list[dict[str, Any]], confirmed_ids: set[str] | N
     for idx, hit in enumerate(evidence, start=1):
         if confirmed_ids is not None and hit.get("chunk_id") not in confirmed_ids:
             continue
-        page_str = f", page {hit['page']}" if hit.get("page", -1) and hit["page"] > 0 else ""
+        page = hit.get("page")
+        page_str = f", page {page}" if isinstance(page, int) and page > 0 else ""
         blocks.append(
             f"[{idx}] {hit.get('company', '')} — {hit.get('document', '')} "
             f"(version: {hit.get('version', '')}, clause: {hit.get('clause', '')}, "

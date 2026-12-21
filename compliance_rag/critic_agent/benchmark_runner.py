@@ -1,82 +1,125 @@
-"""Benchmark helper for evaluating CriticAgent against critic_agent/benchmark.json."""
+"""Evaluate the Critic on fixed evidence, independently of retrieval."""
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
-from compliance_rag.critic_agent.critic_agent import CriticAgent
+from dotenv import load_dotenv
+
+from compliance_rag.critic_agent import CriticAgent
 from compliance_rag.data_agent.demo_corpus import build_demo_documents
 
-DEFAULT_BENCHMARK = Path(__file__).resolve().parent / "benchmark.json"
+DEFAULT_BENCHMARK = Path(__file__).with_name("benchmark.json")
+DEMO_SECTIONS = {
+    "Rule 2": "rule2", "Rule 3": "rule3", "Rule 5": "rule5",
+    "Rule 6": "rule6", "Rule 8": "rule8", "Enforcement": "enforcement",
+    "Rule 1 Clarification: Harassment": "harassment",
+    "Rule 2 Clarification: Spam": "spam",
+    "Rule 2 Clarification: Disruptive Behaviors": "disruption",
+    "Rule 3 Clarification: Personal Information": "privacy",
+    "Rule 5 Clarification: Impersonation": "impersonation",
+    "Rule 8 Clarification: Normal Use, Apps, Bots, and AI Agents": "site",
+    "Election Integrity": "elections",
+}
 
 
 def load_benchmark(path: str | Path = DEFAULT_BENCHMARK) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
-def _demo_evidence_index() -> dict[str, list[dict[str, Any]]]:
-    """Map source_id prefixes (R1, R2, Y1, Y2) to built-in demo chunks for quick offline runs."""
-    by_source: dict[str, list[dict[str, Any]]] = {}
-    for d in build_demo_documents():
-        m = d.metadata
-        ver = m["version"]
-        for tag in ("R1", "R2", "Y1", "Y2"):
-            if f"_{tag}_" in ver:
-                by_source.setdefault(tag, []).append(
-                    {
-                        "chunk_id": m["chunk_id"],
-                        "company": m["company"],
-                        "document": m["document"],
-                        "version": ver,
-                        "clause": m["clause"],
-                        "heading_path": m["heading_path"],
-                        "page": m["page"],
-                        "text": m["raw_text"],
-                    }
-                )
-    return by_source
+def evidence_index(bench: dict, archive: dict | None = None) -> dict[str, dict]:
+    """Demo is abridged. An optional local export supplies the original, pinned ranges."""
+    sources = {s["id"]: s for s in bench["sources"]}
+    hits = {}
+    if archive is not None:
+        expected = {e["id"]: e for e in bench["evidence"]}
+        revisions = {s["id"]: s["commit"] for s in archive["sources"]}
+        for item in archive["evidence"]:
+            key, tag = item["id"], item["source_id"]
+            src, ref = sources[tag], expected[key]
+            if (tag != ref["source_id"] or revisions[tag] != src["commit"]
+                    or any(item[k] != ref[k] for k in ("source_line_start", "source_line_end"))
+                    or not item["text"].strip() or key in hits):
+                raise ValueError(f"Incorrect or duplicate source range for {key}")
+            hits[key] = dict(chunk_id=key, company=src["service"], document=src["document"],
+                             version=tag, commit=src["commit"], version_date=src["recorded_at_utc"],
+                             heading_path=ref["section"], text=item["text"])
+        return hits
+
+    for doc in build_demo_documents():
+        m = doc.metadata
+        tag = next((t for t in sources if f"_{t}_" in m["version"]), None)
+        section = DEMO_SECTIONS.get(m["heading_path"].split(" > ")[-1])
+        if tag and section:
+            key = f"{tag}_{section}"
+            if key in hits:
+                raise ValueError(f"Ambiguous demo section {key}")
+            hits[key] = dict(chunk_id=key, text=m["raw_text"], **{
+                k: m[k] for k in ("company", "document", "version", "heading_path", "clause")
+            })
+    # The abridged R1 demo folds the API clarification into the Rule 8 body.
+    if "R1_site" not in hits and "R1_rule8" in hits and "API rules" in hits["R1_rule8"]["text"]:
+        hits["R1_site"] = dict(hits["R1_rule8"], chunk_id="R1_site")
+    return hits
+
+
+def run_cases(bench: dict, hits: dict, critic: CriticAgent) -> dict:
+    questions = {q["id"]: q["question"] for q in bench["questions"]}
+    cases = bench["critic_cases"]
+    absent = {key for c in cases for key in c["provided_evidence_ids"] if key not in hits}
+    if absent:
+        raise ValueError(f"Missing evidence IDs: {sorted(absent)}")
+    rows = []
+    for case in cases:
+        provided = [hits[key] for key in case["provided_evidence_ids"]]
+        started = perf_counter()
+        verdict = critic.evaluate(questions[case["question_id"]], provided,
+                                  search_exhausted=case["search_exhausted"])
+        rows.append({
+            "case": case["id"], "expected": case["expected_action"],
+            "expected_relation": case["expected_version_relation"],
+            "elapsed_ms": round(1000 * (perf_counter() - started), 2),
+            **verdict.model_dump(),
+        })
+    sufficient = [r for r in rows if r["expected"] == "pass"]
+    other = [r for r in rows if r["expected"] != "pass"]
+    return {
+        "count": len(rows),
+        "correct_decisions": sum(r["expected"] == r["decision"] for r in rows),
+        "correct_relations": sum(r["expected_relation"] == r["version_relation"] for r in rows),
+        "false_passes": sum(r["decision"] == "pass" for r in other),
+        "expected_non_pass": len(other),
+        "false_blocks": sum(r["decision"] != "pass" for r in sufficient),
+        "expected_pass": len(sufficient),
+        "cases": rows,
+    }
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Inspect or run CriticAgent on Agent_Critic/benchmark.json")
-    p.add_argument("--benchmark", default=str(DEFAULT_BENCHMARK))
-    p.add_argument("--run", action="store_true", help="Run local Qwen CriticAgent on the 12 critic_cases")
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--benchmark", default=DEFAULT_BENCHMARK)
+    p.add_argument("--evidence", help="Local JSON export with sources and evidence including text")
+    p.add_argument("--run", action="store_true", help="Use the configured chat model")
+    p.add_argument("--output", type=Path)
     args = p.parse_args()
-
     bench = load_benchmark(args.benchmark)
-    questions = {q["id"]: q for q in bench.get("questions", [])}
-    cases = bench.get("critic_cases", [])
-    print(f"Loaded {len(questions)} benchmark questions and {len(cases)} critic cases from {args.benchmark}")
-
+    hits = evidence_index(bench, load_benchmark(args.evidence) if args.evidence else None)
+    corpus = "pinned_ranges" if args.evidence else "abridged_demo"
     if not args.run:
-        for c in cases:
-            q = questions.get(c["question_id"], {})
-            print(f"  {c['id']} ({c['question_id']}): expected={c['expected_action']} | {q.get('question', '')}")
+        for c in bench["critic_cases"]:
+            print(c["id"], c["question_id"], [hits[k]["heading_path"] for k in c["provided_evidence_ids"]])
+        print(f"{corpus}: {len(bench['critic_cases'])} cases resolved. No model calls.")
         return
-
-    critic = CriticAgent()
-    by_source = _demo_evidence_index()
-    correct = 0
-    for c in cases:
-        q_text = questions[c["question_id"]]["question"]
-        provided_hits: list[dict[str, Any]] = []
-        for ev_id in c["provided_evidence_ids"]:
-            src = ev_id.split("_", 1)[0]
-            topic = ev_id.split("_", 1)[1].lower() if "_" in ev_id else ""
-            matches = [h for h in by_source.get(src, []) if topic in h["heading_path"].lower() or topic in h["clause"].lower()]
-            provided_hits.extend(matches or by_source.get(src, [])[:1])
-
-        verdict = critic.evaluate(
-            question=q_text,
-            evidence=provided_hits,
-            search_exhausted=bool(c["search_exhausted"]),
-        )
-        ok = verdict.decision == c["expected_action"]
-        correct += int(ok)
-        print(f"  {c['id']}: got={verdict.decision} expected={c['expected_action']} {'OK' if ok else 'DIFF'} — {verdict.reason}")
-    print(f"\nCritic accuracy: {correct}/{len(cases)}")
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+    report = {"corpus": corpus, **run_cases(bench, hits, CriticAgent())}
+    print(json.dumps({k: v for k, v in report.items() if k != "cases"}, indent=2))
+    for row in report["cases"]:
+        print(row["case"], row["decision"], row["version_relation"], row["reason"])
+    if args.output:
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

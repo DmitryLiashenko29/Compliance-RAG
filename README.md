@@ -1,6 +1,6 @@
 # Compliance ToS RAG — Modular Local Qwen + LangGraph Architecture
 
-A modular **Terms-of-Service & Official Policy RAG Agent** organized into clearly separated subpackages (matching each team role and original file division), unified on **LangChain + LangGraph** and powered exclusively by a **local lightweight Qwen model** (Google Colab or local GPU/CPU) with a simple web UI.
+A modular **Terms-of-Service & Official Policy RAG Agent** organized into clearly separated subpackages (matching each team role and original file division), unified on **LangChain + LangGraph** and using an **OpenAI-compatible endpoint or local model** (Google Colab or local GPU/CPU) with a simple web UI.
 
 ---
 
@@ -22,6 +22,36 @@ flowchart TD
 ```
 
 ---
+
+### Critic checks
+
+The [Critic](compliance_rag/critic_agent/critic_agent.py) audits evidence before synthesis. It receives
+the question, recent dialogue, lookup plan, retrieval scope and document excerpts. The model
+evaluates meaning, exceptions and conflicts. Python validates the verdict, step coverage, citation
+IDs and explicit edition tags (R1/Y2/v3 or full commit SHA). A comparison requires two editions
+of the same document. Metadata alone cannot prove that a statement is true.
+
+The graph preserves the original citation numbers and filters the answer context by confirmed IDs.
+It allows one extra lookup, retaining company and document filters. An unresolved conflict blocks
+a definitive answer. A clarification is shown directly to the user. Both chat endpoints return
+`confirmed_parts`, `missing_info`, `missing_step_ids`, `clarification_question` and `critic_trace`
+(decisions, follow-up queries and per-attempt timings).
+
+```bash
+# Resolve all 12 fixed inputs offline, without calling a model
+python -m compliance_rag.critic_agent.benchmark_runner
+
+# Use the model configured in .env (see section 5)
+python -m compliance_rag.critic_agent.benchmark_runner --run --output critic-report.json
+```
+
+The default corpus contains abridged demo sections. For the original ranges, add
+`--evidence path/to/source_evidence.json`. This local export uses the benchmark's
+`sources` and `evidence` arrays with an additional `text` string for each range.
+The runner checks the source ID, commit and line numbers. It stops on missing IDs.
+Reports separate decisions, version relations, false passes and false blocks.
+Offline mocks exercise routing only. The 12 cases contain no verified irreconcilable conflict,
+so conflict recall needs separate labels.
 
 ## 2. Folder & File Navigation Guide
 

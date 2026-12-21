@@ -200,6 +200,7 @@ class Chunk(BaseModel):
                 "document_key": doc_meta.document_key or doc_meta.doc_id,
                 "service": doc_meta.service or doc_meta.company,
                 "version_date": doc_meta.version_date or doc_meta.version,
+                "commit": doc_meta.commit or "",
                 "valid_until": doc_meta.valid_until or "",
                 "is_latest": bool(doc_meta.is_latest),
             },
