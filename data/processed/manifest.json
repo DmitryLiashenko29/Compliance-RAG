@@ -8,9 +8,7 @@
     "content_hash": "48133378712ed21541e2f87866d4dde00fff53e33a6227753a54e0a6e907f32a",
     "num_chunks": 8,
     "estimated_tokens": 417,
-    "llm_enriched": true,
-    "json_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/reddit/community-guidelines__2025-10-23_r1_aadf0e1.json",
-    "embeddings_path": "",
+    "json_path": "C:\\Users\\Я\\Downloads\\Compliance-RAG-main\\data\\processed\\reddit\\community-guidelines__2025-10-23_r1_aadf0e1.json",
     "processed_at": "2026-12-13T15:20:01.874624+00:00"
   },
   {
@@ -22,9 +20,7 @@
     "content_hash": "41ca7315af0c3ac791f9ca30029d78387e80382e97065b8d7cfd401419255d22",
     "num_chunks": 12,
     "estimated_tokens": 837,
-    "llm_enriched": true,
-    "json_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/reddit/community-guidelines__2026-11-06_r2_735fc4b.json",
-    "embeddings_path": "",
+    "json_path": "C:\\Users\\Я\\Downloads\\Compliance-RAG-main\\data\\processed\\reddit\\community-guidelines__2026-11-06_r2_735fc4b.json",
     "processed_at": "2026-12-13T15:20:01.878620+00:00"
   },
   {
@@ -48,9 +44,7 @@
     "content_hash": "3366857b7f0345814a699752e6cb234c3d6564ab09f6c2904cfd6fc0213b87bd",
     "num_chunks": 1,
     "estimated_tokens": 134,
-    "llm_enriched": true,
-    "json_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/youtube/community-guidelines__2023-06-02t0635_y1_d6ddd00.json",
-    "embeddings_path": "",
+    "json_path": "C:\\Users\\Я\\Downloads\\Compliance-RAG-main\\data\\processed\\youtube\\community-guidelines__2023-06-02t0635_y1_d6ddd00.json",
     "processed_at": "2026-12-13T15:20:01.885617+00:00"
   },
   {
@@ -62,37 +56,7 @@
     "content_hash": "f94a795b27230e35ef45739a1f7104c5c6f08be55a719f7cc00925b8cb889f6a",
     "num_chunks": 1,
     "estimated_tokens": 102,
-    "llm_enriched": true,
-    "json_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/youtube/community-guidelines__2023-06-02t1835_y2_30e6af9.json",
-    "embeddings_path": "",
+    "json_path": "C:\\Users\\Я\\Downloads\\Compliance-RAG-main\\data\\processed\\youtube\\community-guidelines__2023-06-02t1835_y2_30e6af9.json",
     "processed_at": "2026-12-13T15:20:01.892618+00:00"
-  },
-  {
-    "doc_id": "додопицца/dm-ml-bdz3@2026-v1",
-    "company": "додопицца",
-    "document": "dm-ml-bdz3",
-    "version": "2026-v1",
-    "is_latest": true,
-    "content_hash": "1e046e9b1b10954bace6dc2641a157c1d9a3cf907f70db1c3492b901ef5c43eb",
-    "num_chunks": 18,
-    "estimated_tokens": 4746,
-    "llm_enriched": true,
-    "json_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/додопицца/dm-ml-bdz3__2026-v1.json",
-    "embeddings_path": "",
-    "processed_at": "2026-12-21T19:42:45.952163+00:00"
-  },
-  {
-    "doc_id": "сбер/dm-ml-bdz3@2026-v1",
-    "company": "Сбер",
-    "document": "dm-ml-bdz3",
-    "version": "2026-v1",
-    "is_latest": true,
-    "content_hash": "1e046e9b1b10954bace6dc2641a157c1d9a3cf907f70db1c3492b901ef5c43eb",
-    "num_chunks": 18,
-    "estimated_tokens": 4746,
-    "llm_enriched": true,
-    "json_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/сбер/dm-ml-bdz3__2026-v1.json",
-    "embeddings_path": "/Users/akeksandr/Documents/Compliance-RAG/data/processed/сбер/dm-ml-bdz3__2026-v1.embeddings.json",
-    "processed_at": "2026-12-21T19:19:31.562222+00:00"
   }
 ]
