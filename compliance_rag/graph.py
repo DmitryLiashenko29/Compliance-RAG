@@ -35,6 +35,7 @@ class RAGState(TypedDict, total=False):
 
     critic_decision: Literal["pass", "search_more", "clarify", "insufficient"]
     critic_reason: str
+    confirmed_evidence_ids: list[str]
     version_relation: Literal["none", "same", "changed_scope", "clarification", "unknown"]
     follow_up_query: str
     answer: str
@@ -111,6 +112,7 @@ def build_rag_graph(
         return {
             "critic_decision": verdict.decision,
             "critic_reason": verdict.reason,
+            "confirmed_evidence_ids": verdict.confirmed_evidence_ids,
             "version_relation": verdict.version_relation,
             "follow_up_query": verdict.follow_up_query,
         }
@@ -121,6 +123,7 @@ def build_rag_graph(
             evidence=state.get("evidence", []),
             critic_decision=state.get("critic_decision", "pass"),
             critic_reason=state.get("critic_reason", ""),
+            confirmed_evidence_ids=state.get("confirmed_evidence_ids", []),
         )
         return {"answer": answer}
 

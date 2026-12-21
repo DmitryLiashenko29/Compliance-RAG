@@ -1012,7 +1012,7 @@
         <button type="submit" id="uploadBtn" class="btn-gold">
           Загрузить и проиндексировать
         </button>
-        <div class="upload-status" id="uploadStatus"></div>
+        <div class="upload-status" id="uploadStatus" role="status"></div>
       </form>
     </div>
 
@@ -1087,6 +1087,9 @@
   <script>
     let allDocs = [];
     let chatHistory = [];
+    let activeOperation = null;
+    let documentsReady = false;
+    let suggestedDocName = '';
 
     const companySelect = document.getElementById('companySelect');
     const docSelect = document.getElementById('docSelect');
@@ -1312,6 +1315,21 @@
       chatInner.appendChild(card);
     }
 
+    function setOperation(operation) {
+      activeOperation = operation;
+      const busy = operation !== null;
+      document.getElementById('askBtn').disabled = busy || !documentsReady;
+      document.getElementById('uploadBtn').disabled = busy;
+      document.getElementById('seedBtn').disabled = busy;
+      document.getElementById('clearChatBtn').disabled = busy;
+      companySelect.disabled = busy || !documentsReady;
+      docSelect.disabled = busy || !documentsReady;
+      for (const id of ['fileInput', 'companyInput', 'docNameInput', 'versionInput', 'latestCheck']) {
+        document.getElementById(id).disabled = busy;
+      }
+      docListEl.querySelectorAll('.del-btn').forEach(button => { button.disabled = busy; });
+    }
+
     function formatHttpError(status, rawText) {
       const text = String(rawText || '').trim();
       const low = text.toLowerCase();
@@ -1327,21 +1345,36 @@
       return text || `Ошибка сервера (HTTP ${status})`;
     }
 
-    async function fetchJson(url, opts = {}) {
-      const r = await fetch(url, opts);
-      const raw = await r.text();
-      let data = null;
+    async function fetchJson(url, opts = {}, timeoutMs = 20000) {
+      const signal = AbortSignal.timeout(timeoutMs);
       try {
-        data = raw ? JSON.parse(raw) : {};
-      } catch (_) {
-        if (!r.ok) throw new Error(formatHttpError(r.status, raw));
-        throw new Error('Сервер вернул некорректный ответ. Попробуйте повторить запрос.');
+        const response = await fetch(url, { ...opts, signal });
+        const raw = await response.text();
+        let data;
+        try {
+          data = raw ? JSON.parse(raw) : {};
+        } catch (_) {
+          if (response.ok) throw new Error('Сервер вернул некорректный ответ.');
+        }
+        if (!response.ok) {
+          const error = new Error(formatHttpError(response.status, data?.detail || raw));
+          error.status = response.status;
+          throw error;
+        }
+        return data;
+      } catch (error) {
+        if (signal.aborted) {
+          const timeout = new Error('Сервер не ответил вовремя.');
+          timeout.retryable = true;
+          throw timeout;
+        }
+        if (error instanceof TypeError) {
+          const network = new Error('Не удалось связаться с сервером.');
+          network.retryable = true;
+          throw network;
+        }
+        throw error;
       }
-      if (!r.ok) {
-        const detail = data && data.detail ? String(data.detail) : raw;
-        throw new Error(formatHttpError(r.status, detail));
-      }
-      return data;
     }
 
     function formatBackendName(backend) {
@@ -1359,7 +1392,7 @@
         badge.innerHTML = `
           <div class="status-line">
             <span class="status-dot"></span>
-            <span>Система готова к работе</span>
+            <span>Сервер подключён</span>
           </div>
           <div class="sys-detail" title="${escapeHtml(cfg.backend)}">Движок: ${escapeHtml(formatBackendName(cfg.backend))}</div>
           <div class="sys-detail" title="${escapeHtml(cfg.llm_model)}">Модель: ${escapeHtml(cfg.llm_model)}</div>
@@ -1368,8 +1401,7 @@
       } catch (_) {
         badge.innerHTML = `
           <div class="status-line">
-            <span class="status-dot"></span>
-            <span>Система готова к работе</span>
+            <span>Не удалось подключиться к серверу</span>
           </div>
         `;
       }
@@ -1391,6 +1423,7 @@
     async function refreshDocuments(selectCompany = null, selectDocId = null) {
       const data = await fetchJson('/api/documents');
       allDocs = data.documents || [];
+      documentsReady = true;
 
       const prevCompany = selectCompany !== null ? selectCompany : companySelect.value;
       const prevDoc = selectDocId !== null ? selectDocId : docSelect.value;
@@ -1409,6 +1442,17 @@
       renderDocDropdown(prevDoc);
       renderDocSidebar();
       updateScopeCounter();
+    }
+
+    async function syncDocuments(company = null, docId = null) {
+      try {
+        await refreshDocuments(company, docId);
+        return true;
+      } catch (_) {
+        documentsReady = false;
+        scopeCounter.textContent = 'Не удалось обновить список. Обновите страницу.';
+        return false;
+      }
     }
 
     function renderDocDropdown(selectedDocId = '') {
@@ -1453,7 +1497,7 @@
           <button type="button" class="del-btn" title="Удалить документ" aria-label="Удалить документ">&times;</button>
         `;
         item.addEventListener('click', (ev) => {
-          if (ev.target.closest('.del-btn') || ev.target.closest('.json-link')) return;
+          if (activeOperation || ev.target.closest('.del-btn') || ev.target.closest('.json-link')) return;
           companySelect.value = d.company;
           renderDocDropdown(d.doc_id);
           renderDocSidebar();
@@ -1461,11 +1505,15 @@
         });
         item.querySelector('.del-btn').addEventListener('click', async (ev) => {
           ev.stopPropagation();
+          if (activeOperation) return;
+          setOperation('delete');
           try {
             await fetchJson('/api/documents/' + encodeURIComponent(d.doc_id), { method: 'DELETE' });
-            await refreshDocuments();
+            await syncDocuments();
           } catch (err) {
             alert('Не удалось удалить документ: ' + err.message);
+          } finally {
+            setOperation(null);
           }
         });
         docListEl.appendChild(item);
@@ -1483,20 +1531,21 @@
       updateScopeCounter();
     });
 
-    function handleFileSelected(f) {
-      if (!f) {
-        fileNameDisplay.textContent = 'Выберите файл документа';
-        return;
-      }
-      fileNameDisplay.textContent = f.name;
+    function handleFileSelected(file) {
       const docInput = document.getElementById('docNameInput');
-      if (!docInput.value.trim()) {
-        docInput.value = f.name.replace(/\.[^.]+$/, '');
+      const nextName = file ? file.name.replace(/\.[^.]+$/, '') : '';
+      if (!docInput.value.trim() || docInput.value === suggestedDocName) {
+        docInput.value = nextName;
       }
+      suggestedDocName = nextName;
+      fileNameDisplay.textContent = file ? file.name : 'Выберите файл документа';
     }
 
     fileInput.addEventListener('change', (e) => {
       handleFileSelected(e.target.files[0]);
+      const status = document.getElementById('uploadStatus');
+      status.className = 'upload-status';
+      status.textContent = '';
     });
 
     ['dragenter', 'dragover'].forEach(evName => {
@@ -1514,53 +1563,65 @@
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const file = fileInput.files[0];
-      if (!file) return;
+      if (!file || activeOperation) return;
 
-      const btn = document.getElementById('uploadBtn');
       const status = document.getElementById('uploadStatus');
-      btn.disabled = true;
-      status.className = 'upload-status';
-      status.textContent = 'Обработка и индексация документа...';
-
+      const nameInput = document.getElementById('docNameInput');
       const fd = new FormData();
       fd.append('file', file);
       fd.append('company', document.getElementById('companyInput').value);
-      fd.append('doc_name', document.getElementById('docNameInput').value);
+      fd.append('doc_name', nameInput.value);
       fd.append('version', document.getElementById('versionInput').value);
       fd.append('is_latest', document.getElementById('latestCheck').checked ? 'true' : 'false');
 
+      setOperation('upload');
+      status.className = 'upload-status';
+      status.textContent = `Загружаем и индексируем «${file.name}»…`;
       try {
-        const res = await fetchJson('/api/upload', { method: 'POST', body: fd });
+        const res = await fetchJson('/api/upload', { method: 'POST', body: fd }, 5 * 60 * 1000);
         const n = res.added_chunks || 0;
         const word = pluralRu(n, 'фрагмент', 'фрагмента', 'фрагментов');
-        status.className = 'upload-status ok';
-        status.textContent = `Проиндексировано: ${n} ${word} (${res.company}).`;
-        const newDocId = (res.doc_ids && res.doc_ids[0]) || '';
-        await refreshDocuments(res.company, newDocId);
+        status.textContent = 'Документ проиндексирован. Обновляем список…';
+        const updated = await syncDocuments(res.company, res.doc_ids?.[0] || '');
+        status.className = 'upload-status ' + (updated ? 'ok' : 'err');
+        status.textContent = updated
+          ? `Проиндексировано: ${n} ${word} (${res.company}).`
+          : 'Документ проиндексирован. Обновите страницу, чтобы увидеть его в списке.';
+        fileInput.value = '';
+        nameInput.value = '';
+        handleFileSelected(null);
       } catch (err) {
         status.className = 'upload-status err';
-        status.textContent = 'Ошибка: ' + err.message;
+        if (err.retryable) {
+          documentsReady = false;
+          scopeCounter.textContent = 'Статус загрузки неизвестен. Обновите страницу.';
+          status.textContent = 'Сервер не подтвердил загрузку. Она могла продолжиться. Проверьте список документов после обновления страницы.';
+        } else {
+          status.textContent = 'Не удалось загрузить документ: ' + err.message;
+        }
       } finally {
-        btn.disabled = false;
+        setOperation(null);
       }
     });
 
     document.getElementById('seedBtn').addEventListener('click', async () => {
+      if (activeOperation) return;
       const btn = document.getElementById('seedBtn');
-      btn.disabled = true;
-      btn.textContent = 'Загрузка...';
+      setOperation('seed');
+      btn.textContent = 'Загрузка демо-базы…';
       try {
-        await fetchJson('/api/seed-demo', { method: 'POST' });
-        await refreshDocuments();
+        await fetchJson('/api/seed-demo', { method: 'POST' }, 5 * 60 * 1000);
+        await syncDocuments();
       } catch (err) {
-        alert('Не удалось загрузить демо-базу: ' + err.message);
+        alert('Не удалось подтвердить загрузку демо-базы: ' + err.message);
       } finally {
-        btn.disabled = false;
         btn.textContent = '+ Демо-база';
+        setOperation(null);
       }
     });
 
     document.getElementById('clearChatBtn').addEventListener('click', () => {
+      if (activeOperation) return;
       chatHistory = [];
       renderWelcomeCard(true);
     });
@@ -1602,11 +1663,12 @@
     }
 
     function appendBotMessage(rawText, sources = []) {
-      const cleanText = sanitizeAnswerText(rawText);
+      const sanitized = sanitizeAnswerText(rawText);
+      const cleanText = sanitized || 'Не удалось сформировать ответ. Уточните вопрос или попробуйте ещё раз.';
       const div = document.createElement('div');
       div.className = 'msg bot';
 
-      const validSources = Array.isArray(sources) ? sources : [];
+      const validSources = sanitized && Array.isArray(sources) ? sources : [];
       let sourcesBlockHtml = '';
 
       if (validSources.length > 0) {
@@ -1711,32 +1773,29 @@
         if (loadingTextEl && Date.now() - startedAt > 15000) {
           loadingTextEl.textContent = 'Анализируем документы и готовим ответ... Это может занять немного больше времени.';
         }
+        let response;
         try {
-          const statusRes = await fetchJson('/api/ask-status/' + encodeURIComponent(jobId));
-          consecutiveErrors = 0;
-          if (statusRes.status === 'done') {
-            return statusRes.result;
-          }
-          if (statusRes.status === 'error') {
-            throw new Error(statusRes.detail || 'Не удалось получить ответ.');
-          }
-        } catch (err) {
-          const msg = err && err.message ? err.message : '';
-          if (msg.includes('не найден') || msg.includes('устарел') || !msg.includes('Сервер') && !msg.includes('времени') && !msg.includes('Failed to fetch')) {
-            throw err;
-          }
-          consecutiveErrors++;
-          if (consecutiveErrors >= 3) {
-            throw err;
-          }
+          response = await fetchJson('/api/ask-status/' + encodeURIComponent(jobId));
+        } catch (error) {
+          const transient = error.retryable || [502, 503, 504, 524].includes(error.status);
+          if (!transient || ++consecutiveErrors >= 3) throw error;
+          continue;
         }
+
+        consecutiveErrors = 0;
+        if (response.status === 'done') return response.result;
+        if (response.status === 'error') {
+          throw new Error(response.detail || 'Не удалось получить ответ.');
+        }
+        if (response.status !== 'running') throw new Error('Сервер вернул неизвестный статус запроса.');
       }
       throw new Error('Превышено время ожидания ответа. Попробуйте повторить запрос.');
     }
 
     async function sendQuestion() {
       const q = questionInput.value.trim();
-      if (!q) return;
+      if (!q || activeOperation || !documentsReady) return;
+      setOperation('answer');
 
       // Remove welcome card on first message
       const welcome = chatInner.querySelector('.welcome-card');
@@ -1748,8 +1807,6 @@
       autoResizeTextarea();
       appendUserMessage(q);
 
-      const askBtn = document.getElementById('askBtn');
-      askBtn.disabled = true;
       const pending = appendPendingMessage();
 
       try {
@@ -1773,14 +1830,14 @@
         pending.remove();
         appendErrorMessage(err.message);
       } finally {
-        askBtn.disabled = false;
+        setOperation(null);
         questionInput.focus();
       }
     }
 
     document.getElementById('askForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      sendQuestion();
+      return sendQuestion();
     });
 
     questionInput.addEventListener('keydown', (e) => {
@@ -1792,7 +1849,8 @@
 
     renderWelcomeCard(false);
     loadConfig();
-    refreshDocuments().catch(() => {});
+    setOperation('documents');
+    syncDocuments().finally(() => setOperation(null));
   </script>
 </body>
 </html>

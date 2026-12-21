@@ -147,20 +147,22 @@ Downstream agents consume these JSON files directly:
 
 ---
 
-## 5. Run Locally (Python 3.12 `.venv`)
+## 5. Run the web app with a chat API (Python 3.12)
 
-```powershell
-# Optional: pick Qwen/Qwen3-4B (default), Qwen/Qwen3-1.7B, or Qwen/Qwen3-0.6B
-$env:LOCAL_LLM_MODEL = "Qwen/Qwen3-1.7B"
+Create `.env` next to `app.py` and fill in the API URL, model ID, and key from your provider. This example uses a standard OpenAI-compatible endpoint.
 
-# Start the web server (instant startup; downloads embeddings/LLM on first use if not cached)
-.\.venv\Scripts\python.exe app.py
-
-# Or process files directly into canonical JSON files via DocumentAgent CLI:
-.\.venv\Scripts\python.exe -m compliance_rag.data_agent.pipeline path\to\terms.pdf --out data\processed
+```dotenv
+LOCAL_LLM_BACKEND=openai_compatible
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LOCAL_LLM_MODEL=openai/gpt-4.1-mini
+LLM_API_KEY=
 ```
 
-Open **http://127.0.0.1:8000** in your browser.
+With the virtual environment active and dependencies installed, run `python app.py` and open [the local web app](http://127.0.0.1:8000). Restart the server after changing `.env`. Environment variables exported in the shell take precedence.
+
+Chat requests send the question and relevant document excerpts to the configured provider. Document retrieval still uses `Qwen/Qwen3-Embedding-0.6B` locally and reuses the existing vector index. The embedding model is downloaded on first use if it is missing from the cache.
+
+For local generation, set `LOCAL_LLM_BACKEND=huggingface` and `LOCAL_LLM_MODEL=Qwen/Qwen3-4B`. The Ollama configuration below continues to work.
 
 ### Share Public Link (Team / Defense)
 

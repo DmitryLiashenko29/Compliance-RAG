@@ -4,10 +4,13 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import SimpleChatModel
@@ -27,7 +30,7 @@ from compliance_rag.data_agent import (
     load_markdown_string,
 )
 from compliance_rag.graph import build_rag_graph
-from compliance_rag.llm import extract_json, strip_thinking
+from compliance_rag.llm import LLMConfigurationError, extract_json, get_llm, strip_thinking
 from compliance_rag.planner_agent import PlannerAgent
 from compliance_rag.retriever_agent import RetrieverAgent, baseline_rag
 
@@ -69,10 +72,24 @@ class ScriptedQwenMock(SimpleChatModel):
     def _call(self, messages: list[BaseMessage], stop: list[str] | None = None, **kwargs: Any) -> str:
         reply = self.replies[min(self.cursor, len(self.replies) - 1)]
         self.cursor += 1
+        if '"confirmed_evidence_ids": ["$retrieved"]' in reply:
+            ids = re.findall(r"^\[\d+\] id=(\S+) \|", str(messages[-1].content), re.MULTILINE)
+            return reply.replace('["$retrieved"]', json.dumps(ids))
         return reply
 
 
 class ComplianceRAGTests(unittest.TestCase):
+    def test_api_configuration_requires_a_base_url_and_key(self) -> None:
+        get_llm.cache_clear()
+        self.addCleanup(get_llm.cache_clear)
+        with patch.dict(os.environ, {"LOCAL_LLM_MODEL": "test/model"}, clear=True):
+            with self.assertRaisesRegex(LLMConfigurationError, "LLM_BASE_URL, LLM_API_KEY"):
+                get_llm()
+            os.environ["LLM_BASE_URL"] = "https://example.test/v1/chat/completions"
+            os.environ["LLM_API_KEY"] = "fixture-only"
+            with self.assertRaisesRegex(LLMConfigurationError, "базовый адрес"):
+                get_llm()
+
     def test_qwen_thinking_and_json_extraction(self) -> None:
         raw = '<think>\nLet me check the versions...\n</think>\n```json\n{"version_mode": "all", "sub_queries": ["Rule 8 bots"]}\n```'
         self.assertEqual(
@@ -186,6 +203,30 @@ class ComplianceRAGTests(unittest.TestCase):
             self.assertTrue(hits)
             self.assertEqual(hits[0]["clause"], "2")
 
+    def test_failed_indexing_keeps_the_last_successful_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = Path(tmp) / "processed"
+            store = ToSStore(Path(tmp) / "store", embeddings=CountingHashEmbeddings())
+            agent = DocumentAgent(docs, use_llm=False, compute_embeddings=False)
+            first, _ = agent.process_text_to_json("Возврат в течение 14 дней.", "Тест", "Правила", version="v1")
+            second, _ = agent.process_text_to_json("Возврат в течение 30 дней.", "Тест", "Правила", version="v2")
+            store.add_package(first)
+            original_list = store.list_documents()
+            original_chunks = store.chunks_path.read_bytes()
+            original_vectors = store.vectors_path.read_bytes()
+
+            with patch.object(CountingHashEmbeddings, "embed_documents", side_effect=RuntimeError("indexing failed")):
+                with self.assertRaisesRegex(RuntimeError, "indexing failed"):
+                    store.add_package(second)
+
+            self.assertEqual(store.list_documents(), original_list)
+            self.assertEqual(store.chunks_path.read_bytes(), original_chunks)
+            self.assertEqual(store.vectors_path.read_bytes(), original_vectors)
+            retry = store.add_package(second)
+            self.assertEqual(retry["embedded_chunks"], 1)
+            latest = [doc["version"] for doc in store.list_documents() if doc["is_latest"]]
+            self.assertEqual(latest, ["v2"])
+
     def test_separated_agents_and_langgraph_retry_loop(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             emb = CountingHashEmbeddings()
@@ -234,7 +275,7 @@ class ComplianceRAGTests(unittest.TestCase):
                 replies=[
                     '<think>Compare Y1 and Y2</think>{"version_mode": "latest", "sub_queries": ["YouTube Election Integrity"]}',
                     '{"decision": "search_more", "reason": "Need Y1 version", "version_relation": "unknown", "follow_up_query": "U.S. Presidential election 2020 rigged"}',
-                    '{"decision": "pass", "reason": "Both Y1 and Y2 excerpts retrieved", "version_relation": "changed_scope", "follow_up_query": ""}',
+                    '{"decision": "pass", "confirmed_evidence_ids": ["$retrieved"], "reason": "Both Y1 and Y2 excerpts retrieved", "version_relation": "changed_scope", "follow_up_query": ""}',
                     "<think></think>В Y1 упоминались выборы США, а в Y2 этот пункт удалён [1][2].",
                 ]
             )
@@ -257,7 +298,7 @@ class ComplianceRAGTests(unittest.TestCase):
             mock_llm = ScriptedQwenMock(
                 replies=[
                     # Simple single-fact question uses Planner fast-path (skips Planner LLM call!)
-                    '{"decision": "pass", "reason": "Refund clause found", "version_relation": "none", "follow_up_query": ""}',
+                    '{"decision": "pass", "confirmed_evidence_ids": ["$retrieved"], "reason": "Refund clause found", "version_relation": "none", "follow_up_query": ""}',
                     "Refunds are available within 14 days of purchase [1].",
                 ]
             )
@@ -377,7 +418,7 @@ class ComplianceRAGTests(unittest.TestCase):
             test_doc_agent = DocumentAgent(output_dir=tmp_path / "processed")
             mock_llm = ScriptedQwenMock(
                 replies=[
-                    '{"decision": "pass", "reason": "Refund clause found", "version_relation": "none", "follow_up_query": ""}',
+                    '{"decision": "pass", "confirmed_evidence_ids": ["$retrieved"], "reason": "Refund clause found", "version_relation": "none", "follow_up_query": ""}',
                     "Thinking Process:\n1. Check excerpt [1].\n</think>\nВозврат возможен в течение 14 дней [1].",
                 ]
             )
@@ -450,6 +491,7 @@ class ComplianceRAGTests(unittest.TestCase):
                 self.assertEqual(poll_body["status"], "done")
                 self.assertEqual(poll_body["result"]["answer"], "Возврат возможен в течение 14 дней [1].")
                 self.assertEqual(poll_body["result"]["sources"][0]["clause"], "4.2")
+                self.assertEqual(client.get(f"/api/ask-status/{job_id}").json(), poll_body)
 
                 # Missing job returns Russian 404
                 missing = client.get("/api/ask-status/nonexistent-job")
