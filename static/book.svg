@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 96" fill="none" stroke="#284eb1" stroke-linecap="round">
+  <defs>
+    <g id="pages" stroke-width="1.25">
+      <path d="M92 90 Q51 69 5 57"/>
+      <path d="M92 90 Q51 67 6 54"/>
+      <path d="M92 90 Q52 65 7 51"/>
+      <path d="M92 90 Q52 63 8 49"/>
+      <path d="M92 90 Q53 61 10 46"/>
+      <path d="M92 90 Q54 58 13 43"/>
+      <path d="M92 90 Q55 56 15 40"/>
+      <path d="M92 90 Q56 54 18 37"/>
+      <path d="M92 90 Q57 52 21 35"/>
+      <path d="M92 90 Q58 50 25 32"/>
+      <path d="M92 90 Q59 48 28 29"/>
+      <path d="M92 90 Q61 46 32 26"/>
+      <path d="M92 90 Q62 44 36 24"/>
+      <path d="M92 90 Q64 42 40 21"/>
+      <path d="M92 90 Q65 40 45 18"/>
+      <path d="M92 90 Q67 37 49 15"/>
+      <path d="M92 90 Q69 35 54 12"/>
+      <path d="M92 90 Q70 33 59 10"/>
+      <path d="M92 90 Q72 31 64 7"/>
+      <path d="M92 90 Q74 29 69 4"/>
+      <path d="M3 63Q59 69 92 90Q62 76 8 74z" fill="#284eb1"/>
+    </g>
+  </defs>
+  <use href="#pages"/>
+  <use href="#pages" transform="translate(184 0) scale(-1 1)"/>
+</svg>

@@ -164,3 +164,40 @@ test('Смена файла меняет автоматическое назва
   select('third.txt');
   assert.equal(name.value, 'Политика');
 });
+
+test('Пустая база предлагает загрузку и не отправляет вопрос без документов', async () => {
+  const ui = await setup({
+    '/api/documents': [reply({companies: [], documents: []})],
+  });
+  assert.equal(ui.element('startActions').hidden, false);
+  assert.equal(ui.element('askForm').hidden, true);
+  await ui.submit('askForm');
+  assert.equal(ui.calls.some(x => x.path === '/api/ask-async'), false);
+});
+
+test('Выбор всех документов сбрасывает оба фильтра и сохраняет черновик', async () => {
+  const ui = await setup();
+  ui.element('companySelect').value = 'Сбер';
+  ui.element('docSelect').value = 'old';
+  ui.element('allDocs').handlers.click();
+  assert.equal(ui.element('questionInput').value, 'Вопрос пользователя');
+  await ui.submit('askForm');
+  const payload = JSON.parse(ui.calls.find(x => x.path === '/api/ask-async').options.body);
+  assert.equal(payload.company, null);
+  assert.equal(payload.doc_id, null);
+});
+
+test('Метки редакций сохраняют номер версии и названия нестандартных версий', async () => {
+  const ui = await setup({
+    '/api/documents': [reply({
+      companies: ['Reddit'],
+      documents: ['2026-11-06_R2_735fc4b', 'v1-alpha'].map((version, i) => ({
+        company: 'Reddit', document: 'Правила', doc_id: String(i), version, is_latest: !i,
+      })),
+    })],
+  });
+  const list = ui.element('docList').children;
+  assert.match(list[1].html, /6 ноя 2026 · R2/);
+  assert.match(list[1].html, /2026-11-06_R2_735fc4b/);
+  assert.match(list[2].html, /v1-alpha · Архив/);
+});

@@ -1,1088 +1,128 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Комплаенс-Ассистент — Анализ соглашений и политик</title>
-  <style>
-    :root {
-      --navy-950: #0b1628;
-      --navy-900: #0f1e36;
-      --navy-850: #132542;
-      --navy-800: #162947;
-      --navy-700: #1e365c;
-      --gold-500: #c89b4b;
-      --gold-400: #d8ad5e;
-      --gold-soft: rgba(200, 155, 75, 0.16);
-      --sidebar-text: #f1f5f9;
-      --sidebar-muted: #94a3b8;
-      --sidebar-border: rgba(255, 255, 255, 0.10);
-
-      --canvas: #f6f5f0;
-      --surface: #ffffff;
-      --surface-subtle: #faf9f6;
-      --border: #e4e1d8;
-      --border-strong: #d4cfc3;
-      --ink: #132238;
-      --ink-secondary: #435368;
-      --ink-muted: #6e7c8f;
-
-      --accent: #183661;
-      --accent-hover: #102647;
-
-      --emerald-bg: #e8f5ee;
-      --emerald-fg: #146c43;
-      --slate-bg: #eef2f6;
-      --slate-fg: #475569;
-      --danger-bg: #fef2f2;
-      --danger-fg: #b42318;
-      --danger-border: #fecaca;
-
-      --shadow-sm: 0 1px 2px rgba(15, 30, 54, 0.05);
-      --shadow-md: 0 4px 14px rgba(15, 30, 54, 0.07);
-      --radius-sm: 6px;
-      --radius-md: 10px;
-      --radius-lg: 14px;
-    }
-
-    * { box-sizing: border-box; }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      height: 100%;
-    }
-
-    body {
-      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', Roboto, sans-serif;
-      background: var(--canvas);
-      color: var(--ink);
-      display: grid;
-      grid-template-columns: 360px 1fr;
-      height: 100vh;
-      overflow: hidden;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Custom thin scrollbars */
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.28); border-radius: 99px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.45); }
-    aside ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); }
-    aside ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.30); }
-
-    /* ================= Sidebar ================= */
-    aside {
-      background: linear-gradient(180deg, var(--navy-900) 0%, var(--navy-950) 100%);
-      color: var(--sidebar-text);
-      border-right: 1px solid rgba(255, 255, 255, 0.07);
-      padding: 20px 18px 16px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--sidebar-border);
-    }
-
-    .brand-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, rgba(200, 155, 75, 0.22), rgba(200, 155, 75, 0.08));
-      border: 1px solid rgba(200, 155, 75, 0.42);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      color: var(--gold-400);
-    }
-
-    .brand h1 {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 1.12rem;
-      font-weight: 700;
-      margin: 0;
-      letter-spacing: 0.01em;
-      color: #ffffff;
-    }
-
-    .brand .sub {
-      font-size: 0.75rem;
-      color: var(--sidebar-muted);
-      margin-top: 2px;
-      line-height: 1.3;
-    }
-
-    .side-card {
-      background: var(--navy-800);
-      border: 1px solid var(--sidebar-border);
-      border-radius: var(--radius-md);
-      padding: 14px;
-    }
-
-    .side-card-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 11px;
-      gap: 8px;
-    }
-
-    .side-card h2 {
-      font-size: 0.84rem;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
-      color: #e2e8f0;
-      margin: 0;
-    }
-
-    .side-card label {
-      display: block;
-      font-size: 0.74rem;
-      font-weight: 500;
-      color: #cbd5e1;
-      margin-bottom: 4px;
-    }
-
-    .side-card input[type="text"] {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: var(--radius-sm);
-      font-size: 0.83rem;
-      background: rgba(11, 22, 40, 0.65);
-      color: #f8fafc;
-      margin-bottom: 10px;
-      outline: none;
-      transition: border-color 0.15s, box-shadow 0.15s;
-    }
-
-    .side-card input[type="text"]::placeholder {
-      color: #64748b;
-    }
-
-    .side-card input[type="text"]:focus {
-      border-color: var(--gold-500);
-      box-shadow: 0 0 0 2px rgba(200, 155, 75, 0.22);
-    }
-
-    /* Custom file picker */
-    .file-drop {
-      position: relative;
-      border: 1px dashed rgba(200, 155, 75, 0.45);
-      border-radius: 8px;
-      background: rgba(11, 22, 40, 0.48);
-      padding: 10px 12px;
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-    }
-
-    .file-drop:hover, .file-drop.dragover {
-      border-color: var(--gold-400);
-      background: rgba(200, 155, 75, 0.10);
-    }
-
-    .file-drop input[type="file"] {
-      position: absolute;
-      inset: 0;
-      opacity: 0;
-      cursor: pointer;
-      width: 100%;
-      height: 100%;
-    }
-
-    .file-drop-icon {
-      width: 30px;
-      height: 30px;
-      border-radius: 6px;
-      background: rgba(200, 155, 75, 0.15);
-      color: var(--gold-400);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .file-drop-text {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .file-drop-name {
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: #f8fafc;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .file-drop-hint {
-      font-size: 0.7rem;
-      color: var(--sidebar-muted);
-      margin-top: 1px;
-    }
-
-    .row-inline {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
-      font-size: 0.78rem;
-      color: #cbd5e1;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .row-inline input[type="checkbox"] {
-      accent-color: var(--gold-500);
-      width: 15px;
-      height: 15px;
-      cursor: pointer;
-    }
-
-    /* Buttons */
-    button {
-      cursor: pointer;
-      border: none;
-      border-radius: var(--radius-sm);
-      padding: 8px 13px;
-      font-size: 0.83rem;
-      font-weight: 600;
-      font-family: inherit;
-      transition: background 0.15s, border-color 0.15s, transform 0.08s, opacity 0.15s;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-    }
-
-    button:active:not(:disabled) { transform: translateY(0.5px); }
-    button:disabled { opacity: 0.55; cursor: not-allowed; }
-
-    .btn-gold {
-      background: linear-gradient(135deg, var(--gold-500), #b8893a);
-      color: #0b1628;
-      width: 100%;
-      padding: 9px 14px;
-    }
-    .btn-gold:hover:not(:disabled) {
-      background: linear-gradient(135deg, var(--gold-400), var(--gold-500));
-    }
-
-    .btn-side-ghost {
-      background: rgba(255, 255, 255, 0.07);
-      color: #e2e8f0;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      padding: 4px 9px;
-      font-size: 0.73rem;
-    }
-    .btn-side-ghost:hover:not(:disabled) {
-      background: rgba(200, 155, 75, 0.18);
-      border-color: rgba(200, 155, 75, 0.45);
-      color: #ffffff;
-    }
-
-    .btn-primary {
-      background: var(--accent);
-      color: #ffffff;
-    }
-    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
-
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--ink-secondary);
-      border: 1px solid var(--border-strong);
-    }
-    .btn-secondary:hover:not(:disabled) {
-      background: var(--surface-subtle);
-      color: var(--ink);
-      border-color: #bfb8aa;
-    }
-
-    .upload-status {
-      font-size: 0.75rem;
-      margin-top: 8px;
-      min-height: 16px;
-      line-height: 1.35;
-      color: var(--sidebar-muted);
-    }
-    .upload-status.ok { color: #6ee7b7; }
-    .upload-status.err { color: #fca5a5; }
-
-    /* Document list in sidebar */
-    .corpus-card {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 160px;
-    }
-
-    .doc-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      overflow-y: auto;
-      max-height: 290px;
-      padding-right: 2px;
-    }
-
-    .doc-empty {
-      font-size: 0.76rem;
-      color: var(--sidebar-muted);
-      line-height: 1.45;
-      padding: 10px 8px;
-      text-align: center;
-      border: 1px dashed rgba(255, 255, 255, 0.12);
-      border-radius: 8px;
-    }
-
-    .doc-item {
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 8px;
-      padding: 9px 10px;
-      background: rgba(11, 22, 40, 0.48);
-      font-size: 0.79rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-    }
-
-    .doc-item:hover {
-      border-color: rgba(200, 155, 75, 0.38);
-      background: rgba(255, 255, 255, 0.06);
-    }
-
-    .doc-item.active {
-      border-color: var(--gold-500);
-      background: rgba(200, 155, 75, 0.14);
-    }
-
-    .doc-title {
-      color: #f8fafc;
-      line-height: 1.35;
-      word-break: break-word;
-    }
-
-    .doc-company {
-      font-weight: 700;
-      color: #ffffff;
-    }
-
-    .doc-meta {
-      color: var(--sidebar-muted);
-      font-size: 0.71rem;
-      margin-top: 5px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .pill {
-      display: inline-block;
-      padding: 1px 7px;
-      border-radius: 999px;
-      font-size: 0.67rem;
-      font-weight: 600;
-    }
-    .pill.latest { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.30); }
-    .pill.old { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }
-
-    .json-link {
-      color: var(--gold-400);
-      text-decoration: none;
-      font-weight: 600;
-    }
-    .json-link:hover { text-decoration: underline; }
-
-    .del-btn {
-      background: transparent;
-      color: #64748b;
-      padding: 2px 6px;
-      font-size: 1rem;
-      line-height: 1;
-      border-radius: 5px;
-      flex-shrink: 0;
-    }
-    .del-btn:hover {
-      background: rgba(239, 68, 68, 0.18);
-      color: #fca5a5;
-    }
-
-    /* Compact system status footer */
-    .system-footer {
-      border-top: 1px solid var(--sidebar-border);
-      padding-top: 10px;
-      font-size: 0.71rem;
-      color: var(--sidebar-muted);
-      line-height: 1.45;
-    }
-
-    .status-line {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      color: #cbd5e1;
-      font-weight: 600;
-      margin-bottom: 3px;
-    }
-
-    .status-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
-      flex-shrink: 0;
-    }
-
-    .sys-detail {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    /* ================= Main Workspace ================= */
-    main {
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      overflow: hidden;
-      background: var(--canvas);
-    }
-
-    .topbar {
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: 12px 24px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px 18px;
-      align-items: center;
-      box-shadow: var(--shadow-sm);
-      z-index: 2;
-    }
-
-    .scope-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.82rem;
-      color: var(--ink-secondary);
-    }
-
-    .scope-group strong {
-      font-weight: 600;
-      color: var(--ink);
-    }
-
-    .topbar select {
-      padding: 7px 11px;
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-sm);
-      font-size: 0.83rem;
-      font-family: inherit;
-      background: var(--surface-subtle);
-      color: var(--ink);
-      min-width: 190px;
-      max-width: 300px;
-      outline: none;
-      cursor: pointer;
-      transition: border-color 0.15s, box-shadow 0.15s;
-    }
-
-    .topbar select:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px rgba(24, 54, 97, 0.12);
-    }
-
-    .scope-counter {
-      font-size: 0.76rem;
-      font-weight: 600;
-      color: var(--ink-secondary);
-      background: var(--canvas);
-      border: 1px solid var(--border);
-      padding: 4px 10px;
-      border-radius: 999px;
-    }
-
-    .topbar-actions {
-      margin-left: auto;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    /* Chat stream */
-    .chat-box {
-      flex: 1;
-      overflow-y: auto;
-      padding: 24px 28px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .chat-inner {
-      width: 100%;
-      max-width: 880px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    /* Welcome card */
-    .welcome-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-top: 3px solid var(--gold-500);
-      border-radius: var(--radius-lg);
-      padding: 24px 26px;
-      box-shadow: var(--shadow-md);
-    }
-
-    .welcome-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.73rem;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: #8a6421;
-      background: rgba(200, 155, 75, 0.14);
-      padding: 4px 10px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-    }
-
-    .welcome-card h2 {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 1.28rem;
-      margin: 0 0 8px 0;
-      color: var(--ink);
-    }
-
-    .welcome-card p {
-      margin: 0 0 16px 0;
-      font-size: 0.9rem;
-      line-height: 1.55;
-      color: var(--ink-secondary);
-    }
-
-    .sample-label {
-      font-size: 0.75rem;
-      font-weight: 600;
-      color: var(--ink-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin-bottom: 8px;
-    }
-
-    .sample-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .sample-chip {
-      background: var(--surface-subtle);
-      color: var(--ink);
-      border: 1px solid var(--border-strong);
-      border-radius: 999px;
-      padding: 7px 13px;
-      font-size: 0.81rem;
-      font-weight: 500;
-      text-align: left;
-      transition: all 0.15s;
-    }
-
-    .sample-chip:hover {
-      background: #fff;
-      border-color: var(--gold-500);
-      color: var(--accent);
-      box-shadow: var(--shadow-sm);
-    }
-
-    /* Messages */
-    .msg {
-      border-radius: var(--radius-lg);
-      line-height: 1.6;
-      font-size: 0.92rem;
-    }
-
-    .msg.user {
-      align-self: flex-end;
-      max-width: 78%;
-      background: linear-gradient(135deg, #163057, #102442);
-      color: #ffffff;
-      padding: 12px 17px;
-      box-shadow: 0 2px 8px rgba(15, 30, 54, 0.14);
-      border-bottom-right-radius: 4px;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .msg.bot {
-      align-self: flex-start;
-      width: 100%;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--accent);
-      padding: 16px 20px;
-      box-shadow: var(--shadow-sm);
-    }
-
-    .msg.bot.error-msg {
-      border-left-color: var(--danger-fg);
-      background: var(--danger-bg);
-      border-color: var(--danger-border);
-      color: var(--danger-fg);
-    }
-
-    .bot-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #f0ede6;
-      gap: 10px;
-    }
-
-    .bot-name {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: var(--accent);
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
-    }
-
-    .bot-name-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 2px;
-      background: var(--gold-500);
-    }
-
-    .copy-btn {
-      background: transparent;
-      color: var(--ink-muted);
-      border: 1px solid transparent;
-      padding: 3px 8px;
-      font-size: 0.74rem;
-      font-weight: 500;
-    }
-    .copy-btn:hover {
-      background: var(--surface-subtle);
-      border-color: var(--border);
-      color: var(--ink);
-    }
-
-    /* Rendered Markdown inside bot answer */
-    .answer-body {
-      color: var(--ink);
-      word-break: break-word;
-    }
-    .answer-body > *:first-child { margin-top: 0; }
-    .answer-body > *:last-child { margin-bottom: 0; }
-    .answer-body p { margin: 0 0 10px 0; }
-    .answer-body h3, .answer-body h4 {
-      margin: 14px 0 6px 0;
-      font-size: 0.97rem;
-      color: var(--accent);
-      font-weight: 700;
-    }
-    .answer-body ul, .answer-body ol {
-      margin: 6px 0 10px 0;
-      padding-left: 22px;
-    }
-    .answer-body li { margin-bottom: 4px; }
-    .answer-body strong { color: #0c1b30; font-weight: 700; }
-    .answer-body code {
-      background: #f1efe9;
-      border: 1px solid #e5e1d8;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-size: 0.85em;
-      font-family: Consolas, 'Courier New', monospace;
-    }
-    .answer-body blockquote {
-      margin: 8px 0;
-      padding: 6px 12px;
-      border-left: 3px solid var(--gold-500);
-      background: var(--surface-subtle);
-      color: var(--ink-secondary);
-      border-radius: 0 6px 6px 0;
-    }
-
-    .cite-pill {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: rgba(24, 54, 97, 0.09);
-      color: var(--accent);
-      border: 1px solid rgba(24, 54, 97, 0.20);
-      border-radius: 5px;
-      padding: 0 5px;
-      margin: 0 1px;
-      font-size: 0.76rem;
-      font-weight: 700;
-      line-height: 1.45;
-      cursor: pointer;
-      vertical-align: baseline;
-      transition: background 0.15s, color 0.15s, border-color 0.15s;
-    }
-    .cite-pill:hover {
-      background: var(--accent);
-      color: #ffffff;
-      border-color: var(--accent);
-    }
-
-    /* Official Sources Drawer (NO internal agent trace) */
-    details.sources-box {
-      margin-top: 14px;
-      border-top: 1px solid var(--border);
-      padding-top: 10px;
-      font-size: 0.82rem;
-    }
-
-    details.sources-box summary {
-      cursor: pointer;
-      color: var(--ink-secondary);
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      user-select: none;
-      list-style: none;
-    }
-
-    details.sources-box summary::-webkit-details-marker { display: none; }
-
-    .summary-chevron {
-      display: inline-flex;
-      transition: transform 0.18s ease;
-      color: var(--gold-500);
-    }
-
-    details.sources-box[open] .summary-chevron {
-      transform: rotate(90deg);
-    }
-
-    .sources-count {
-      background: var(--canvas);
-      border: 1px solid var(--border);
-      color: var(--ink-secondary);
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 1px 7px;
-      border-radius: 999px;
-    }
-
-    .sources-list {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .source-card {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      background: var(--surface-subtle);
-      transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
-    }
-
-    .source-card.highlight {
-      border-color: var(--gold-500);
-      background: #fffdf7;
-      box-shadow: 0 0 0 3px rgba(200, 155, 75, 0.22);
-    }
-
-    .source-head {
-      font-weight: 600;
-      color: var(--ink);
-      font-size: 0.79rem;
-      margin-bottom: 5px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .source-num {
-      display: inline-block;
-      background: var(--accent);
-      color: #ffffff;
-      border-radius: 4px;
-      padding: 0 6px;
-      font-size: 0.72rem;
-      font-weight: 700;
-    }
-
-    .source-body {
-      color: var(--ink-secondary);
-      font-size: 0.79rem;
-      line-height: 1.5;
-      white-space: pre-wrap;
-    }
-
-    /* Animated pending indicator */
-    .loading-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      color: var(--ink-secondary);
-      font-size: 0.88rem;
-    }
-
-    .typing-dots {
-      display: inline-flex;
-      gap: 4px;
-      align-items: center;
-    }
-
-    .typing-dots span {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--gold-500);
-      animation: dotPulse 1.2s infinite ease-in-out;
-    }
-    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
-    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
-
-    @keyframes dotPulse {
-      0%, 80%, 100% { opacity: 0.28; transform: scale(0.85); }
-      40% { opacity: 1; transform: scale(1.1); }
-    }
-
-    /* Composer */
-    .composer-wrap {
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-      padding: 14px 24px 16px;
-    }
-
-    .composer {
-      max-width: 880px;
-      margin: 0 auto;
-      display: flex;
-      gap: 10px;
-      align-items: flex-end;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-lg);
-      padding: 8px 8px 8px 14px;
-      transition: border-color 0.15s, box-shadow 0.15s;
-    }
-
-    .composer:focus-within {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(24, 54, 97, 0.10);
-      background: #ffffff;
-    }
-
-    .composer textarea {
-      flex: 1;
-      border: none;
-      background: transparent;
-      resize: none;
-      min-height: 40px;
-      max-height: 150px;
-      padding: 8px 0;
-      font-size: 0.91rem;
-      line-height: 1.45;
-      font-family: inherit;
-      color: var(--ink);
-      outline: none;
-    }
-
-    .composer textarea::placeholder { color: var(--ink-muted); }
-
-    .send-btn {
-      height: 40px;
-      padding: 0 18px;
-      border-radius: 10px;
-      flex-shrink: 0;
-    }
-
-    .notice-toast {
-      font-size: 0.78rem;
-      color: var(--ink-muted);
-      text-align: center;
-      padding: 4px 0;
-    }
-
-    @media (max-width: 900px) {
-      body {
-        grid-template-columns: 1fr;
-        height: auto;
-        overflow: auto;
-      }
-      aside {
-        max-height: none;
-      }
-      main {
-        height: 82vh;
-        min-height: 540px;
-      }
-      .chat-box { padding: 16px; }
-      .topbar { padding: 12px 16px; }
-      .composer-wrap { padding: 12px 16px; }
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Комплаенс-Ассистент</title>
+  <link rel="stylesheet" href="/static/workspace.css">
 </head>
 <body>
-  <aside>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <path id="i-stack" d="M3 5v14M7 5v14M12 5v14M16 5l5 14"/>
+      <path id="i-plus" d="M5 12h14M12 5v14"/>
+      <path id="i-file" d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8m-8 4h5"/>
+      <path id="i-clock" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"/>
+      <path id="i-check" d="m5 12 4 4 10-10"/>
+      <path id="i-close" d="M6 6l12 12M6 18 18 6"/>
+      <path id="i-down" d="m6 9 6 6 6-6"/>
+      <path id="i-more" d="M5 12h.2M12 12h.2M19 12h.2" stroke-width="3"/>
+      <path id="i-upload" d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>
+      <path id="i-company" d="M3 21h18M5 21V4h10v17M15 10h4v11M9 8h2m-2 4h2m-2 4h2"/>
+      <path id="i-menu" d="M3 5h18v14H3zM9 5v14"/>
+      <path id="i-copy" d="M8 8h12v13H8zM15 5V3H4v13h1"/>
+      <path id="i-new" d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8z"/>
+      <path id="i-up" d="M12 20V4m-7 7 7-7 7 7"/>
+      <path id="i-arrow" d="M5 12h14m-6-6 6 6-6 6"/>
+      <path id="i-rules" d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5"/>
+      <path id="i-refund" d="M4 10a8.5 8.5 0 1 1 .8 8M4 4v6h6M12 8v5l3 2"/>
+      <path id="i-compare" d="M6 3v12m-3 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M6 12c0-5 12 0 12-6m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/>
+      <path id="i-data" d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/>
+      <path id="i-book" d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v14"/>
+      <path id="i-trash" d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15m-9 4v7m4-7v7"/>
+      <path id="i-external" d="M13 4h7v7m0-7L10 14M9 5H4v15h15v-5"/>
+    </defs>
+  </svg>
+
+  <aside id="library" aria-label="База документов">
     <div class="brand">
-      <div class="brand-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3v18"/>
-          <path d="M5 7h14"/>
-          <path d="M7 7l-3 7h6l-3-7z"/>
-          <path d="M17 7l-3 7h6l-3-7z"/>
-          <path d="M8 21h8"/>
-        </svg>
-      </div>
-      <div>
-        <h1>Комплаенс-Ассистент</h1>
-        <div class="sub">Правовой анализ соглашений и политик</div>
-      </div>
+      <svg viewBox="0 0 32 32" width="32" height="32" fill="currentColor" aria-hidden="true">
+        <path d="M1 8q9 1 14 9v12Q10 22 1 21zM31 8q-9 1-14 9v12q5-7 14-8zM8 3q5 1 8 6 3-5 8-6v5q-5 2-8 7-3-5-8-7z"/>
+      </svg>
+      Комплаенс-Ассистент
+      <button id="closeMenu" class="square" aria-label="Закрыть панель"><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
-
-    <div class="side-card">
-      <div class="side-card-head">
-        <h2>Загрузка документа</h2>
-      </div>
-      <form id="uploadForm">
-        <label for="fileInput">Официальный файл</label>
-        <div class="file-drop" id="fileDrop">
-          <input type="file" id="fileInput" accept=".pdf,.md,.markdown,.txt,.html,.htm" required />
-          <div class="file-drop-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="17 8 12 3 7 8"/>
-              <line x1="12" y1="3" x2="12" y2="15"/>
-            </svg>
-          </div>
-          <div class="file-drop-text">
-            <div class="file-drop-name" id="fileNameDisplay">Выберите файл документа</div>
-            <div class="file-drop-hint">PDF, Markdown, TXT или HTML</div>
-          </div>
-        </div>
-
-        <label for="companyInput">Компания</label>
-        <input type="text" id="companyInput" placeholder="Например: Яндекс, Сбер, Reddit" required />
-
-        <label for="docNameInput">Название документа</label>
-        <input type="text" id="docNameInput" placeholder="Например: Пользовательское соглашение" required />
-
-        <label for="versionInput">Версия или дата</label>
-        <input type="text" id="versionInput" value="2026-v1" />
-
-        <label class="row-inline" for="latestCheck">
-          <input type="checkbox" id="latestCheck" checked />
-          <span>Актуальная (последняя) версия</span>
-        </label>
-
-        <button type="submit" id="uploadBtn" class="btn-gold">
-          Загрузить и проиндексировать
-        </button>
-        <div class="upload-status" id="uploadStatus" role="status"></div>
-      </form>
-    </div>
-
-    <div class="side-card corpus-card">
-      <div class="side-card-head">
-        <h2>База документов</h2>
-        <button type="button" class="btn-side-ghost" id="seedBtn" title="Загрузить демонстрационные документы для проверки">
-          + Демо-база
-        </button>
-      </div>
-      <div class="doc-list" id="docList"></div>
-    </div>
-
-    <div class="system-footer" id="modelBadge">
-      <div class="status-line">
-        <span class="status-dot"></span>
-        <span>Подключение к системе...</span>
-      </div>
-    </div>
+    <button id="showUpload" class="outline"><svg class="icon plus" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg> Загрузить документ</button>
+    <h2 class="library-heading">База документов</h2>
+    <button id="allDocs" class="all"><svg class="icon stack" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-stack"/></svg> Все документы <span id="docCount"></span></button>
+    <nav id="docList" aria-label="Компании и редакции">Загружаем документы…</nav>
+    <footer>
+      <button id="seedBtn"><svg class="icon data" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-data"/></svg> <span id="seedText">Загрузить демо-базу</span></button>
+      <details id="modelBadge"><summary>Подключение…</summary></details>
+    </footer>
   </aside>
+  <div id="scrim"></div>
 
-  <main>
-    <header class="topbar">
-      <div class="scope-group">
-        <strong>Компания:</strong>
-        <select id="companySelect" aria-label="Выбор компании">
-          <option value="">Все компании</option>
-        </select>
-      </div>
-      <div class="scope-group">
-        <strong>Документ:</strong>
-        <select id="docSelect" aria-label="Выбор документа">
-          <option value="">Все документы и версии</option>
-        </select>
-      </div>
-      <span class="scope-counter" id="scopeCounter">Документов: 0</span>
-      <div class="topbar-actions">
-        <button type="button" class="btn-secondary" id="clearChatBtn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="3 6 5 6 21 6"/>
-            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-            <path d="M10 11v6"/>
-            <path d="M14 11v6"/>
-          </svg>
-          Очистить чат
-        </button>
-      </div>
+  <main id="workspace">
+    <header class="toolbar">
+      <button id="menuBtn" class="square" aria-label="База документов" aria-controls="library" aria-expanded="false"><svg class="icon menu" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <label class="picker">
+        <svg class="icon company" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-company"/></svg> <span id="companyLabel">Все компании</span> <svg class="icon down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>
+        <select id="companySelect" aria-label="Компания"></select>
+      </label>
+      <span class="divider"></span>
+      <label class="picker">
+        <svg class="icon file" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file"/></svg> <span id="docLabel">Все редакции</span> <svg class="icon down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>
+        <select id="docSelect" aria-label="Документ и редакция"></select>
+      </label>
+      <button id="clearChatBtn" aria-label="Новый чат" title="Очистить историю и начать новый чат"><svg class="icon new" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-new"/></svg> <span>Новый чат</span></button>
     </header>
-
-    <section class="chat-box" id="chatBox">
-      <div class="chat-inner" id="chatInner"></div>
+    <section class="empty" id="desk" aria-label="Вопросы по документам">
+      <div id="chatBox">
+        <div class="column" id="chatInner" role="log" aria-label="Переписка"></div>
+      </div>
+      <div class="column" id="entry">
+        <div class="intro">
+          <img width="184" height="96" src="/static/book.svg" alt="">
+          <h1>Что уточнить в правилах?</h1>
+          <p id="subtitle">Задайте вопрос, чтобы найти нужные пункты в документах.</p>
+        </div>
+        <form id="askForm">
+          <textarea id="questionInput" aria-label="Вопрос по документам" placeholder="Напишите свой вопрос…" rows="2" required></textarea>
+          <div class="actions">
+            <svg class="icon book" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg> <span id="scopeCounter" role="status">Загружаем список…</span>
+            <span class="keys">Enter для отправки</span>
+            <button type="submit" class="primary square" id="askBtn" aria-label="Отправить вопрос" title="Отправить (Enter)"><svg class="icon up" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-up"/></svg></button>
+          </div>
+        </form>
+        <div id="examples" aria-label="Примеры вопросов"></div>
+        <div id="startActions" hidden>
+          <button type="button" class="primary" id="startUpload">Загрузить документ</button>
+          <button type="button" class="outline" id="startDemo">Открыть демо-базу</button>
+        </div>
+        <div id="notice" role="status"></div>
+      </div>
     </section>
-
-    <div class="composer-wrap">
-      <form class="composer" id="askForm">
-        <textarea
-          id="questionInput"
-          rows="1"
-          placeholder="Задайте вопрос по выбранному документу... (Enter — отправить, Shift+Enter — новая строка)"
-        ></textarea>
-        <button type="submit" id="askBtn" class="btn-primary send-btn">
-          <span>Отправить</span>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="22" y1="2" x2="11" y2="13"/>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-          </svg>
-        </button>
-      </form>
-    </div>
   </main>
+
+  <dialog id="uploadDialog" aria-labelledby="uploadTitle">
+    <form id="uploadForm">
+      <div class="dialog-head">
+        <h2 id="uploadTitle">Загрузка документа</h2>
+        <button type="button" class="square" id="closeUpload" aria-label="Закрыть"><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <label id="fileDrop">
+        <svg class="icon upload" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-upload"/></svg>
+        <strong id="fileNameDisplay">Выберите файл или перетащите его сюда</strong>
+        <span>PDF, Markdown, TXT или HTML</span>
+        <input type="file" id="fileInput" accept=".pdf,.md,.markdown,.txt,.html,.htm" required>
+      </label>
+      <label>Компания<input type="text" id="companyInput" placeholder="Например, Reddit" required></label>
+      <label>Название документа<input type="text" id="docNameInput" placeholder="Правила сообщества" required></label>
+      <label>Версия<input type="text" id="versionInput" value="2026-v1"></label>
+      <label class="check"><input type="checkbox" id="latestCheck" checked>Актуальная редакция</label>
+      <div class="upload-status" id="uploadStatus" role="status"></div>
+      <button class="primary" id="uploadBtn"><svg class="icon upload" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-upload"/></svg> Загрузить документ</button>
+    </form>
+  </dialog>
+  <dialog id="docDialog" aria-labelledby="docTitle">
+    <div class="dialog-head"><h2 id="docTitle"></h2>
+      <button class="square" id="closeDoc" aria-label="Закрыть"><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <p id="docInfo"></p>
+    <a id="openJson" target="_blank" rel="noopener"><svg class="icon external" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-external"/></svg> Открыть JSON</a>
+    <button id="deleteDoc" class="del-btn"><svg class="icon trash" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg> Удалить редакцию</button>
+  </dialog>
 
   <script>
     let allDocs = [];
@@ -1102,11 +142,56 @@
     const fileNameDisplay = document.getElementById('fileNameDisplay');
     const fileDrop = document.getElementById('fileDrop');
 
-    const SAMPLE_QUESTIONS = [
-      'Какие условия возврата средств указаны в документе?',
-      'Какие основные запреты и ограничения действуют для пользователей?',
-      'Что изменилось между версиями правил?'
+    const byId = id => document.getElementById(id);
+    const desk = byId('desk');
+    const library = byId('library');
+    const uploadDialog = byId('uploadDialog');
+    const docDialog = byId('docDialog');
+    const icon = name => `<svg class="icon ${name}" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+    const samples = [
+      ['rules', 'Что запрещено пользователям?'],
+      ['compare', 'Что изменилось в новой редакции?'],
+      ['refund', 'В каких случаях можно вернуть деньги?']
     ];
+
+    function setMenu(open) {
+      byId('menuBtn').setAttribute('aria-expanded', String(open));
+      byId('workspace').inert = open;
+      if (open) {
+        library.classList.add('visible');
+        byId('closeMenu').focus();
+      } else {
+        library.classList.remove('visible');
+        byId('menuBtn').focus();
+      }
+    }
+
+    function closeMenu() {
+      if (byId('workspace').inert) setMenu(false);
+    }
+
+    byId('menuBtn').addEventListener('click', () => setMenu(true));
+    byId('closeMenu').addEventListener('click', closeMenu);
+    byId('scrim').addEventListener('click', closeMenu);
+    library.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeMenu();
+    });
+    if (typeof window !== 'undefined') {
+      window.matchMedia('(max-width: 800px)').addEventListener('change', closeMenu);
+    }
+
+    function showUpload() {
+      closeMenu();
+      uploadDialog.showModal();
+    }
+    byId('showUpload').addEventListener('click', showUpload);
+    byId('startUpload').addEventListener('click', showUpload);
+    byId('startDemo').addEventListener('click', () => byId('seedBtn').click());
+    byId('closeUpload').addEventListener('click', () => uploadDialog.close());
+    byId('closeDoc').addEventListener('click', () => docDialog.close());
+    uploadDialog.addEventListener('cancel', e => {
+      if (activeOperation === 'upload') e.preventDefault();
+    });
 
     function escapeHtml(s) {
       return String(s || '')
@@ -1279,46 +364,27 @@
       return blocks.join('') || `<p>${formatInlineMarkdown(escaped)}</p>`;
     }
 
-    function renderWelcomeCard(clearedNotice = false) {
+    function renderWelcome(clearedNotice = false) {
       chatInner.innerHTML = '';
-      if (clearedNotice) {
-        const note = document.createElement('div');
-        note.className = 'notice-toast';
-        note.textContent = 'История чата очищена';
-        chatInner.appendChild(note);
-      }
-
-      const card = document.createElement('div');
-      card.className = 'welcome-card';
-      card.innerHTML = `
-        <div class="welcome-badge">Правовой комплаенс · Проверка по документам</div>
-        <h2>Анализ пользовательских соглашений и политик</h2>
-        <p>
-          Загрузите официальный документ компании на панели слева (или нажмите «+ Демо-база» для примера),
-          выберите компанию и версию документа сверху и задайте вопрос. Каждый ответ формируется строго по тексту
-          документов со ссылками на конкретные пункты.
-        </p>
-        <div class="sample-label">Примеры вопросов</div>
-        <div class="sample-chips">
-          ${SAMPLE_QUESTIONS.map(q => `<button type="button" class="sample-chip">${escapeHtml(q)}</button>`).join('')}
-        </div>
-      `;
-
-      card.querySelectorAll('.sample-chip').forEach(btn => {
+      desk.classList.add('empty');
+      byId('notice').textContent = clearedNotice ? 'История чата очищена' : '';
+      byId('examples').innerHTML = samples.map(([name, text]) =>
+        `<button type="button" class="sample-chip">${icon(name)}<span>${text}</span>${icon('arrow')}</button>`
+      ).join('');
+      byId('examples').querySelectorAll('button').forEach((btn, i) => {
         btn.addEventListener('click', () => {
-          questionInput.value = btn.textContent;
+          questionInput.value = samples[i][1];
           autoResizeTextarea();
           questionInput.focus();
         });
       });
-
-      chatInner.appendChild(card);
     }
 
     function setOperation(operation) {
       activeOperation = operation;
       const busy = operation !== null;
-      document.getElementById('askBtn').disabled = busy || !documentsReady;
+      document.getElementById('askBtn').disabled = busy || !documentsReady || !allDocs.length;
+      byId('startDemo').textContent = operation === 'seed' ? 'Загружаем документы…' : 'Открыть демо-базу';
       document.getElementById('uploadBtn').disabled = busy;
       document.getElementById('seedBtn').disabled = busy;
       document.getElementById('clearChatBtn').disabled = busy;
@@ -1327,7 +393,9 @@
       for (const id of ['fileInput', 'companyInput', 'docNameInput', 'versionInput', 'latestCheck']) {
         document.getElementById(id).disabled = busy;
       }
-      docListEl.querySelectorAll('.del-btn').forEach(button => { button.disabled = busy; });
+      for (const id of ['showUpload', 'allDocs', 'deleteDoc', 'startUpload', 'startDemo']) byId(id).disabled = busy;
+      byId('closeUpload').disabled = operation === 'upload';
+      docListEl.querySelectorAll('.choose').forEach(button => { button.disabled = busy; });
     }
 
     function formatHttpError(status, rawText) {
@@ -1389,35 +457,43 @@
       const badge = document.getElementById('modelBadge');
       try {
         const cfg = await fetchJson('/api/config');
+        const model = String(cfg.embed_model || '').split(/[\\/]/).pop();
         badge.innerHTML = `
-          <div class="status-line">
-            <span class="status-dot"></span>
-            <span>Сервер подключён</span>
-          </div>
-          <div class="sys-detail" title="${escapeHtml(cfg.backend)}">Движок: ${escapeHtml(formatBackendName(cfg.backend))}</div>
-          <div class="sys-detail" title="${escapeHtml(cfg.llm_model)}">Модель: ${escapeHtml(cfg.llm_model)}</div>
-          <div class="sys-detail" title="${escapeHtml(cfg.embed_model)}">Поиск: ${escapeHtml(cfg.embed_model)}</div>
-        `;
+          <summary><span class="dot"></span>Сервер подключён ${icon('down')}</summary>
+          <div class="config">${escapeHtml(formatBackendName(cfg.backend))}<br>
+            Модель — ${escapeHtml(cfg.llm_model)}<br>Поиск — ${escapeHtml(model)}
+          </div>`;
       } catch (_) {
-        badge.innerHTML = `
-          <div class="status-line">
-            <span>Не удалось подключиться к серверу</span>
-          </div>
-        `;
+        badge.innerHTML = '<summary class="err">Сервер недоступен</summary>';
       }
     }
 
+    function shortVersion(version) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})(?:T\d+)?_([A-Za-z]+\d+)_[\da-f]+$/i.exec(version);
+      if (!match) return version;
+      const [, year, month, day, id] = match;
+      const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+      return `${Number(day)} ${months[Number(month) - 1]} ${year} · ${id}`;
+    }
+
     function updateScopeCounter() {
-      const comp = companySelect.value;
-      const docId = docSelect.value;
-      let count = allDocs.length;
-      if (docId) {
-        count = allDocs.some(d => d.doc_id === docId) ? 1 : 0;
-      } else if (comp) {
-        count = allDocs.filter(d => d.company === comp).length;
-      }
-      const word = pluralRu(count, 'документ', 'документа', 'документов');
-      scopeCounter.textContent = `В поиске: ${count} ${word}`;
+      const company = companySelect.value;
+      const doc = allDocs.find(d => d.doc_id === docSelect.value);
+      const count = doc ? 1 : allDocs.filter(d => !company || company === d.company).length;
+      scopeCounter.textContent = count ? `Поиск по ${count} ${pluralRu(count, 'документу', 'документам', 'документам')}` : 'Нет документов';
+      byId('companyLabel').textContent = company || 'Все компании';
+      byId('docLabel').textContent = doc
+        ? `${company ? '' : doc.company + ' · '}${doc.document} · ${shortVersion(doc.version)}`
+        : 'Все редакции';
+      docSelect.title = doc ? `${doc.company} — ${doc.document} (${doc.version})` : 'Все документы и версии';
+      byId('docCount').textContent = allDocs.length;
+      byId('allDocs').setAttribute('aria-pressed', String(!company && !doc));
+      byId('subtitle').textContent = count
+        ? 'Найдите ответ со ссылками на конкретные пункты документов.'
+        : 'Загрузите документ или откройте демо-базу, чтобы задать первый вопрос.';
+      byId('examples').hidden = !count;
+      byId('startActions').hidden = !!count;
+      byId('askForm').hidden = !count;
     }
 
     async function refreshDocuments(selectCompany = null, selectDocId = null) {
@@ -1472,52 +548,72 @@
       }
     }
 
+    function selectScope(company, docId) {
+      if (activeOperation) return;
+      companySelect.value = company;
+      renderDocDropdown(docId);
+      renderDocSidebar();
+      updateScopeCounter();
+      closeMenu();
+    }
+    byId('allDocs').addEventListener('click', () => selectScope('', ''));
+
+    function showDetails(d) {
+      const n = d.num_chunks || 0;
+      byId('docTitle').textContent = d.company + ' · ' + d.document;
+      byId('docInfo').textContent = `${d.is_latest ? 'Актуальная редакция' : 'Архив'} · ${d.version} · ${n} ${pluralRu(n, 'фрагмент', 'фрагмента', 'фрагментов')}`;
+      byId('openJson').href = '/api/document-json?doc_id=' + encodeURIComponent(d.doc_id);
+      byId('deleteDoc').onclick = async () => {
+        if (activeOperation || !confirm(`Удалить «${d.document}» (${d.company}, ${d.version}) из базы?`)) return;
+        docDialog.close();
+        setOperation('delete');
+        try {
+          await fetchJson('/api/documents/' + encodeURIComponent(d.doc_id), { method: 'DELETE' });
+          await syncDocuments();
+        } catch (err) {
+          alert('Не удалось удалить документ: ' + err.message);
+        } finally {
+          setOperation(null);
+        }
+      };
+      docDialog.showModal();
+    }
+
     function renderDocSidebar() {
       if (!allDocs.length) {
-        docListEl.innerHTML = '<div class="doc-empty">Документы ещё не загружены.<br>Добавьте файл выше или нажмите «+ Демо-база».</div>';
+        docListEl.innerHTML = '<p>Здесь появятся загруженные документы.</p>';
         return;
       }
       docListEl.innerHTML = '';
-      allDocs.forEach(d => {
+      const sorted = [...allDocs].sort((a, b) => a.company.localeCompare(b.company, 'ru')
+        || a.document.localeCompare(b.document, 'ru')
+        || Number(b.is_latest) - Number(a.is_latest)
+        || String(b.version).localeCompare(String(a.version), 'ru', { numeric: true }));
+      let company;
+      for (const d of sorted) {
+        if (company !== d.company) {
+          company = d.company;
+          const heading = document.createElement('h3');
+          heading.textContent = company;
+          docListEl.appendChild(heading);
+        }
         const item = document.createElement('div');
-        item.className = 'doc-item' + (docSelect.value === d.doc_id ? ' active' : '');
-        const chunksWord = pluralRu(d.num_chunks || 0, 'фрагмент', 'фрагмента', 'фрагментов');
+        const title = escapeHtml(`${d.company} — ${d.document}, ${d.version}`);
+        const selected = docSelect.value === d.doc_id;
+        item.className = 'doc-item' + (selected ? ' active' : '');
         item.innerHTML = `
-          <div style="min-width:0; flex:1;">
-            <div class="doc-title">
-              <span class="doc-company">${escapeHtml(d.company)}</span> · ${escapeHtml(d.document)}
-            </div>
-            <div class="doc-meta">
-              <span class="pill ${d.is_latest ? 'latest' : 'old'}">${d.is_latest ? 'Актуальная' : 'Архив'}</span>
-              <span>${escapeHtml(d.version)}</span>
-              <span>· ${d.num_chunks || 0} ${chunksWord}</span>
-              <span>· <a href="/api/document-json?doc_id=${encodeURIComponent(d.doc_id)}" target="_blank" class="json-link" title="Открыть структурированный JSON документа" onclick="event.stopPropagation()">JSON</a></span>
-            </div>
-          </div>
-          <button type="button" class="del-btn" title="Удалить документ" aria-label="Удалить документ">&times;</button>
-        `;
-        item.addEventListener('click', (ev) => {
-          if (activeOperation || ev.target.closest('.del-btn') || ev.target.closest('.json-link')) return;
-          companySelect.value = d.company;
-          renderDocDropdown(d.doc_id);
-          renderDocSidebar();
-          updateScopeCounter();
-        });
-        item.querySelector('.del-btn').addEventListener('click', async (ev) => {
-          ev.stopPropagation();
-          if (activeOperation) return;
-          setOperation('delete');
-          try {
-            await fetchJson('/api/documents/' + encodeURIComponent(d.doc_id), { method: 'DELETE' });
-            await syncDocuments();
-          } catch (err) {
-            alert('Не удалось удалить документ: ' + err.message);
-          } finally {
-            setOperation(null);
-          }
-        });
+          <button class="choose" title="${title}" aria-pressed="${selected}">
+            ${icon(d.is_latest ? 'file' : 'clock')}
+            <span class="doc-label">
+              <span>${escapeHtml(d.document)}</span>
+              <small>${escapeHtml(shortVersion(d.version))}${d.is_latest ? '' : ' · Архив'}</small>
+            </span>
+          </button>
+          <button class="square info" aria-label="Сведения о документе ${title}" title="Сведения и действия">${icon('more')}</button>`;
+        item.querySelector('.choose').addEventListener('click', () => selectScope(d.company, d.doc_id));
+        item.querySelector('.info').addEventListener('click', () => showDetails(d));
         docListEl.appendChild(item);
-      });
+      }
     }
 
     companySelect.addEventListener('change', () => {
@@ -1538,7 +634,7 @@
         docInput.value = nextName;
       }
       suggestedDocName = nextName;
-      fileNameDisplay.textContent = file ? file.name : 'Выберите файл документа';
+      fileNameDisplay.textContent = file ? file.name : 'Выберите файл или перетащите его сюда';
     }
 
     fileInput.addEventListener('change', (e) => {
@@ -1546,6 +642,17 @@
       const status = document.getElementById('uploadStatus');
       status.className = 'upload-status';
       status.textContent = '';
+    });
+
+    fileDrop.addEventListener('drop', e => {
+      e.preventDefault();
+      if (activeOperation || !e.dataTransfer.files.length) return;
+      if (e.dataTransfer.files.length > 1) {
+        byId('uploadStatus').textContent = 'Загрузите по одному файлу за раз.';
+        return;
+      }
+      fileInput.files = e.dataTransfer.files;
+      fileInput.dispatchEvent(new Event('change'));
     });
 
     ['dragenter', 'dragover'].forEach(evName => {
@@ -1606,16 +713,17 @@
 
     document.getElementById('seedBtn').addEventListener('click', async () => {
       if (activeOperation) return;
-      const btn = document.getElementById('seedBtn');
+      const btn = byId('seedText');
+      closeMenu();
       setOperation('seed');
       btn.textContent = 'Загрузка демо-базы…';
       try {
         await fetchJson('/api/seed-demo', { method: 'POST' }, 5 * 60 * 1000);
-        await syncDocuments();
+        if (!await syncDocuments()) alert('Не удалось обновить список. Обновите страницу.');
       } catch (err) {
         alert('Не удалось подтвердить загрузку демо-базы: ' + err.message);
       } finally {
-        btn.textContent = '+ Демо-база';
+        btn.textContent = 'Загрузить демо-базу';
         setOperation(null);
       }
     });
@@ -1623,7 +731,7 @@
     document.getElementById('clearChatBtn').addEventListener('click', () => {
       if (activeOperation) return;
       chatHistory = [];
-      renderWelcomeCard(true);
+      renderWelcome(true);
     });
 
     function scrollToBottom() {
@@ -1644,7 +752,7 @@
       div.className = 'msg bot';
       div.innerHTML = `
         <div class="loading-row">
-          <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          ${icon("book")}
           <span class="loading-text">Анализируем документы и готовим ответ...</span>
         </div>
       `;
@@ -1675,11 +783,11 @@
         const srcWord = pluralRu(validSources.length, 'источник', 'источника', 'источников');
         const cardsHtml = validSources.map((s, idx) => {
           const num = idx + 1;
-          const clausePart = s.clause ? ` · Пункт ${escapeHtml(s.clause)}` : '';
-          const pagePart = s.page && s.page > 0 ? ` · стр. ${s.page}` : '';
-          const versionPart = s.version ? ` (${escapeHtml(s.version)})` : '';
+          const clausePart = s.clause ? ` · ${escapeHtml(s.clause)}` : '';
+          const pagePart = s.page && s.page > 0 ? ` · стр. ${escapeHtml(s.page)}` : '';
+          const versionPart = s.version ? ` · <span title="${escapeHtml(s.version)}">${escapeHtml(shortVersion(s.version))}</span>` : '';
           return `
-            <div class="source-card" data-source-index="${num}">
+            <div class="source-card" tabindex="-1" data-source-index="${num}">
               <div class="source-head">
                 <span class="source-num">[${num}]</span>
                 <span>${escapeHtml(s.company)} — ${escapeHtml(s.document)}${versionPart}${clausePart}${pagePart}</span>
@@ -1692,13 +800,9 @@
         sourcesBlockHtml = `
           <details class="sources-box">
             <summary>
-              <span class="summary-chevron" aria-hidden="true">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="9 18 15 12 9 6"/>
-                </svg>
-              </span>
-              <span>Использованные источники</span>
-              <span class="sources-count">${validSources.length} ${srcWord}</span>
+              ${icon('book')}
+              <span>${validSources.length} ${srcWord}</span>
+              ${icon('down')}
             </summary>
             <div class="sources-list">${cardsHtml}</div>
           </details>
@@ -1707,11 +811,8 @@
 
       div.innerHTML = `
         <div class="bot-header">
-          <span class="bot-name">
-            <span class="bot-name-dot"></span>
-            Комплаенс-Ассистент
-          </span>
-          <button type="button" class="copy-btn" title="Скопировать ответ">Копировать</button>
+          <span class="bot-name">${icon('book')} Комплаенс-Ассистент</span>
+          <button type="button" class="copy-btn" title="Скопировать ответ" aria-live="polite">${icon('copy')} Копировать</button>
         </div>
         <div class="answer-body">${renderAnswerMarkdown(cleanText)}</div>
         ${sourcesBlockHtml}
@@ -1723,10 +824,10 @@
         try {
           await navigator.clipboard.writeText(cleanText);
           copyBtn.textContent = 'Скопировано';
-          setTimeout(() => { copyBtn.textContent = 'Копировать'; }, 1500);
+          setTimeout(() => { copyBtn.innerHTML = icon('copy') + ' Копировать'; }, 1500);
         } catch (_) {
-          copyBtn.textContent = 'Не удалось скопировать';
-          setTimeout(() => { copyBtn.textContent = 'Копировать'; }, 1500);
+          copyBtn.textContent = 'Ошибка копирования';
+          setTimeout(() => { copyBtn.innerHTML = icon('copy') + ' Копировать'; }, 1500);
         }
       });
 
@@ -1739,7 +840,9 @@
           details.open = true;
           const target = details.querySelector(`.source-card[data-source-index="${idx}"]`);
           if (target) {
-            target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            target.focus({ preventScroll: true });
+            const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            target.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'nearest' });
             target.classList.add('highlight');
             setTimeout(() => target.classList.remove('highlight'), 1800);
           }
@@ -1747,7 +850,9 @@
       });
 
       chatInner.appendChild(div);
-      scrollToBottom();
+      // Keep the beginning of a long answer in view.
+      if (div.offsetHeight > chatBox.clientHeight) div.scrollIntoView({ block: 'start' });
+      else scrollToBottom();
       return cleanText;
     }
 
@@ -1794,14 +899,11 @@
 
     async function sendQuestion() {
       const q = questionInput.value.trim();
-      if (!q || activeOperation || !documentsReady) return;
+      if (!q || activeOperation || !documentsReady || !allDocs.length) return;
       setOperation('answer');
 
-      // Remove welcome card on first message
-      const welcome = chatInner.querySelector('.welcome-card');
-      if (welcome) welcome.remove();
-      const toast = chatInner.querySelector('.notice-toast');
-      if (toast) toast.remove();
+      desk.classList.remove('empty');
+      byId('notice').textContent = '';
 
       questionInput.value = '';
       autoResizeTextarea();
@@ -1831,7 +933,7 @@
         appendErrorMessage(err.message);
       } finally {
         setOperation(null);
-        questionInput.focus();
+        if (!byId('workspace').inert && !docDialog.open) questionInput.focus();
       }
     }
 
@@ -1841,13 +943,13 @@
     });
 
     questionInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         sendQuestion();
       }
     });
 
-    renderWelcomeCard(false);
+    renderWelcome();
     loadConfig();
     setOperation('documents');
     syncDocuments().finally(() => setOperation(null));

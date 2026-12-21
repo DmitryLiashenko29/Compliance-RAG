@@ -58,7 +58,10 @@ so conflict recall needs separate labels.
 ```text
 Compliance-RAG-main/
 ├── app.py                                      # FastAPI web server + CLI corpus pre-loader
-├── static/index.html                           # Web UI: upload ToS (.pdf/.md/.txt/.html), inspect JSON, Q&A + trace
+├── static/                                     # Responsive document library and cited Q&A
+│   ├── index.html                              # Workspace, upload and edition dialogs, chat logic
+│   ├── workspace.css                           # Layout, mobile navigation and reading styles
+│   └── book.svg                                # Local illustration for the question screen
 ├── requirements.txt                            # Python 3.12 / 3.13 & Google Colab dependencies
 ├── data/                                       # Persistent local storage
 │   ├── uploads/                                # Raw uploaded official company documents
