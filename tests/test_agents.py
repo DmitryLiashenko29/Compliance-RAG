@@ -57,7 +57,7 @@ class TestAgentsAndEvaluation(unittest.TestCase):
         self.assertEqual(retriever.route("What is the rule on pseudonyms?"), "latest")
         self.assertEqual(RetrieverAgent(chunks=build_demo_documents(), llm=ScriptedMockLLM(replies=["invalid"]), embeddings=emb).route("Rule on pseudonyms?"), "all")
 
-        critic = CriticAgent(llm=ScriptedMockLLM(replies=['{"decision": "pass", "version_relation": "changed_scope"}']))
+        critic = CriticAgent(llm=ScriptedMockLLM(replies=['{"decision": "pass", "confirmed_evidence_ids": ["c1"], "version_relation": "changed_scope"}']))
         self.assertEqual(critic.evaluate("Any?", evidence=[]).decision, "insufficient")
         ev = [{"chunk_id": "c1", "company": "YouTube", "document": "CG", "version": "Y1", "clause": "Election Integrity", "heading_path": "Election Integrity", "page": -1, "text": "US included"}]
         self.assertEqual(critic.evaluate("Compare Y1 and Y2", evidence=ev).version_relation, "changed_scope")

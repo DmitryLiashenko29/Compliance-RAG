@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import random
+import re
 import tempfile
 import time
 from collections import defaultdict
@@ -108,7 +109,10 @@ class OfflineMockLLM(SimpleChatModel):
             if any(k in q_line for k in ("сколько часов", "скольких часов", "штраф", "компенсаци")):
                 return json.dumps({"decision": "insufficient" if exhausted else "search_more", "reason": "Numeric detail missing.", "follow_up_query": "" if exhausted else "enforcement deadline", "version_relation": "unknown"})
             is_diff = any(k in q_line for k in ("изменил", "сохранил", "убрали", "сравн", "y1", "r1"))
-            return json.dumps({"decision": "pass", "reason": "Excerpts reviewed.", "version_relation": "changed_scope" if is_diff else "none"})
+            ids = re.findall(r"^\[\d+\] id=(\S+) \|", prompt, re.MULTILINE)
+            return json.dumps({"decision": "pass", "reason": "Excerpts reviewed.",
+                               "confirmed_evidence_ids": ids,
+                               "version_relation": "changed_scope" if is_diff else "none"})
         if "critic verdict: insufficient" in low:
             return "В выбранных материалах запрошенный срок или штраф отсутствует; данных недостаточно [1]."
         if "critic verdict: clarify" in low:

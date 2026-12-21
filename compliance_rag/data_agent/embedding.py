@@ -182,6 +182,15 @@ class ToSStore:
                 if isinstance(entry, dict) and "text" in entry and "vector" in entry:
                     known_vectors[entry["text"]] = entry["vector"]
 
+            # Prepare new vectors before replacing documents or their latest-version flags.
+            fresh_docs = [doc for doc in docs if doc.page_content not in known_vectors]
+            fresh_store = InMemoryVectorStore(embedding=self._lazy_embeddings)
+            if fresh_docs:
+                fresh_ids = [doc.metadata["chunk_id"] for doc in fresh_docs]
+                fresh_store.add_documents(fresh_docs, ids=fresh_ids)
+                if fresh_store.store.keys() != set(fresh_ids):
+                    raise ValueError("Embedding response does not cover every new chunk.")
+
             stale_cids = [cid for cid, d in self.chunks.items() if d.metadata["doc_id"] in incoming_doc_ids]
             if stale_cids:
                 vs.delete(ids=stale_cids)
@@ -202,8 +211,6 @@ class ToSStore:
                         if cid in vs.store:
                             vs.store[cid]["metadata"]["is_latest"] = False
 
-            fresh_docs: list[Document] = []
-            reused_count = 0
             for d in docs:
                 cid = d.metadata["chunk_id"]
                 self.chunks[cid] = d
@@ -216,19 +223,15 @@ class ToSStore:
                         "text": d.page_content,
                         "metadata": d.metadata,
                     }
-                    reused_count += 1
                 else:
-                    fresh_docs.append(d)
-
-            if fresh_docs:
-                vs.add_documents(fresh_docs, ids=[d.metadata["chunk_id"] for d in fresh_docs])
+                    vs.store[cid] = fresh_store.store[cid]
 
             self._bm25_cache.clear()
             self._save_chunks()
 
         return {
             "added_chunks": len(docs),
-            "reused_vectors": reused_count,
+            "reused_vectors": len(docs) - len(fresh_docs),
             "embedded_chunks": len(fresh_docs),
             "doc_ids": sorted(incoming_doc_ids),
         }
@@ -271,21 +274,22 @@ class ToSStore:
 
     def list_documents(self) -> list[dict[str, Any]]:
         by_doc: dict[str, dict[str, Any]] = {}
-        for d in self.chunks.values():
-            m = d.metadata
-            did = m["doc_id"]
-            if did not in by_doc:
-                by_doc[did] = {
-                    "doc_id": did,
-                    "company": m["company"],
-                    "document": m["document"],
-                    "version": m["version"],
-                    "is_latest": m.get("is_latest", True),
-                    "source": m.get("source", ""),
-                    "json_path": m.get("json_path", ""),
-                    "num_chunks": 0,
-                }
-            by_doc[did]["num_chunks"] += 1
+        with self._lock:
+            for d in self.chunks.values():
+                m = d.metadata
+                did = m["doc_id"]
+                if did not in by_doc:
+                    by_doc[did] = {
+                        "doc_id": did,
+                        "company": m["company"],
+                        "document": m["document"],
+                        "version": m["version"],
+                        "is_latest": m.get("is_latest", True),
+                        "source": m.get("source", ""),
+                        "json_path": m.get("json_path", ""),
+                        "num_chunks": 0,
+                    }
+                by_doc[did]["num_chunks"] += 1
         return sorted(by_doc.values(), key=lambda x: (x["company"].lower(), x["document"].lower(), x["version"]))
 
     def _get_cached_bm25(

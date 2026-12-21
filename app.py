@@ -4,7 +4,7 @@ What for?
 Provides a minimal, clean web interface where a user can:
   1. Upload an official company document (.pdf, .md, .txt) and index it locally.
   2. Select a specific company or uploaded document as the search scope.
-  3. Ask compliance / ToS questions answered by the LangGraph local Qwen agent,
+  3. Ask compliance / ToS questions answered by the LangGraph agents,
      with full clause citations and agent trace.
 """
 from __future__ import annotations
@@ -25,10 +25,13 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from openai import APIConnectionError, APIStatusError, APITimeoutError
+from pydantic import BaseModel, Field, field_validator
+from pymupdf import EmptyFileError, FileDataError
 
 from compliance_rag.data_agent.corpus import ingest_ota_repo
 from compliance_rag.data_agent.demo_corpus import build_demo_packages
@@ -36,8 +39,16 @@ from compliance_rag.data_agent.document_agent import DocumentAgent
 from compliance_rag.data_agent.embedding import ToSStore
 from compliance_rag.data_agent.file_converter import LOADERS
 from compliance_rag.graph import build_rag_graph
+from compliance_rag.llm import (
+    LLMConfigurationError,
+    chat_backend,
+    chat_model_name,
+    embedding_backend,
+    embedding_model_name,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 DATA_DIR = Path(os.getenv("COMPLIANCE_DATA_DIR", str(BASE_DIR / "data")))
 UPLOADS_DIR = DATA_DIR / "uploads"
 PROCESSED_DIR = DATA_DIR / "processed"
@@ -49,7 +60,13 @@ PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="Compliance ToS RAG", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-doc_agent = DocumentAgent(output_dir=PROCESSED_DIR)
+# API chat mode sends retrieved excerpts to the provider when answering a question.
+# Uploading a document still indexes it without sending it for LLM enrichment.
+doc_agent = DocumentAgent(
+    output_dir=PROCESSED_DIR,
+    compute_embeddings=False,  # ToSStore creates the searchable vectors.
+    use_llm=False if chat_backend() == "openai_compatible" else None,
+)
 store = ToSStore(storage_dir=DATA_DIR)
 _rag_graph = None
 
@@ -151,6 +168,11 @@ class AskRequest(BaseModel):
     doc_id: str | None = None
     history: list[dict[str, str]] = Field(default_factory=list)
 
+    @field_validator("question", mode="before")
+    @classmethod
+    def strip_question(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
 
 @app.get("/")
 def index() -> FileResponse:
@@ -162,17 +184,12 @@ def index() -> FileResponse:
 
 @app.get("/api/config")
 def get_config() -> dict[str, Any]:
-    backend = os.getenv("LOCAL_LLM_BACKEND", "huggingface").lower().strip()
-    embed_backend = os.getenv(
-        "LOCAL_EMBED_BACKEND",
-        "huggingface" if backend == "openai_compatible" else backend,
-    ).lower().strip()
-    default_llm = "qwen3:4b" if backend == "ollama" else "Qwen/Qwen3-4B"
-    default_emb = "qwen3-embedding:0.6b" if embed_backend == "ollama" else "Qwen/Qwen3-Embedding-0.6B"
+    backend = chat_backend()
+    embed_backend = embedding_backend()
     return {
         "backend": f"{backend} (embed: {embed_backend})" if embed_backend != backend else backend,
-        "llm_model": os.getenv("LOCAL_LLM_MODEL", default_llm),
-        "embed_model": os.getenv("LOCAL_EMBED_MODEL", default_emb),
+        "llm_model": chat_model_name(backend) or "Не настроена",
+        "embed_model": embedding_model_name(embed_backend),
     }
 
 
@@ -270,6 +287,11 @@ def upload_document(
             "stats": pkg.stats.model_dump(),
             **summary,
         }
+    except (EmptyFileError, FileDataError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Не удалось прочитать PDF. Проверьте, что файл открывается, или загрузите текстовую версию.",
+        ) from exc
     except HTTPException:
         raise
     except Exception as exc:
@@ -316,6 +338,22 @@ def _prune_ask_jobs() -> None:
 
 def _format_exception_detail(exc: Exception) -> str:
     """Convert raw HTML / proxy timeout exceptions into clean Russian messages."""
+    if isinstance(exc, LLMConfigurationError):
+        return str(exc)
+    if isinstance(exc, APITimeoutError):
+        return "API модели не успел ответить. Попробуй повторить запрос."
+    if isinstance(exc, APIConnectionError):
+        return "Не удалось подключиться к API модели. Проверь LLM_BASE_URL и подключение."
+    if isinstance(exc, APIStatusError):
+        hints = {
+            401: "Проверь LLM_API_KEY.",
+            402: "Проверь доступ к модели и баланс провайдера.",
+            403: "Проверь доступ ключа к модели.",
+            404: "Проверь LLM_BASE_URL и LOCAL_LLM_MODEL.",
+            429: "Достигнут лимит запросов. Попробуй позже.",
+        }
+        hint = hints.get(exc.status_code, "Проверь настройки и состояние провайдера.")
+        return f"API модели вернул HTTP {exc.status_code}. {hint}"
     raw = str(exc or "")
     low = raw.lower()
     is_html = "<!doctype html" in low or "<html" in low
@@ -330,6 +368,36 @@ def _format_exception_detail(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+_CITATION_RE = re.compile(r"\[([0-9]+)\]")
+
+
+def _answer_for_chat(result: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    answer = sanitize_answer_output(result.get("answer", ""))
+    if not answer:
+        return _FALLBACK_RU_ANSWER, []
+
+    confirmed_ids = set(result.get("confirmed_evidence_ids", []))
+    allowed = {
+        str(index): hit for index, hit in enumerate(result.get("evidence", []), 1)
+        if hit.get("chunk_id") in confirmed_ids
+    }
+    # Clarification and no-evidence responses are authored by the application.
+    if result.get("critic_decision") == "clarify" or not allowed:
+        return answer, []
+
+    cited = list(dict.fromkeys(_CITATION_RE.findall(answer)))
+    if (
+        not cited
+        or any(index not in allowed for index in cited)
+        or not re.search(r"[^\W_]", _CITATION_RE.sub("", answer))
+    ):
+        return _FALLBACK_RU_ANSWER, []
+
+    display_numbers = {index: new_number for new_number, index in enumerate(cited, 1)}
+    answer = _CITATION_RE.sub(lambda match: f"[{display_numbers[match[1]]}]", answer)
+    return answer, [allowed[index] for index in cited]
+
+
 def _execute_ask(req: AskRequest) -> dict[str, Any]:
     graph = get_graph()
     result = graph.invoke(
@@ -340,8 +408,9 @@ def _execute_ask(req: AskRequest) -> dict[str, Any]:
             "history": req.history,
         }
     )
+    answer, sources = _answer_for_chat(result)
     return {
-        "answer": sanitize_answer_output(result.get("answer", "")),
+        "answer": answer,
         "plan_steps": result.get("plan_steps", []),
         "sub_queries": result.get("sub_queries", []),
         "version_mode": result.get("version_mode", "latest"),
@@ -349,7 +418,7 @@ def _execute_ask(req: AskRequest) -> dict[str, Any]:
         "critic_reason": result.get("critic_reason", ""),
         "version_relation": result.get("version_relation", "none"),
         "attempts": result.get("attempts", 1),
-        "sources": result.get("evidence", []),
+        "sources": sources,
     }
 
 
@@ -402,10 +471,8 @@ def get_ask_status(job_id: str) -> dict[str, Any]:
             raise HTTPException(status_code=404, detail="Запрос не найден или устарел.")
         status = job.get("status", "running")
         if status == "done":
-            _ask_jobs.pop(job_id, None)
             return {"status": "done", "result": job["result"]}
         if status == "error":
-            _ask_jobs.pop(job_id, None)
             return {"status": "error", "detail": job.get("detail", "Не удалось получить ответ.")}
         return {"status": "running"}
 

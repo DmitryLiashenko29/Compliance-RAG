@@ -1,13 +1,4 @@
-"""Single local LLM & Embeddings provider (Google Colab / local GPU & CPU).
-
-What for?
-Replaces 4 separate cloud providers (GigaChat, DeepSeek, OrcaRouter, OpenRouter)
-with a single local lightweight Qwen setup:
-  - Default backend ("huggingface"): loads Qwen directly via transformers +
-    langchain-huggingface (works out-of-the-box on Google Colab T4 GPU or CPU,
-    no external server needed).
-  - Optional backend ("ollama"): connects to a local Ollama daemon if preferred.
-"""
+"""Shared chat model and embeddings for the Compliance RAG agents."""
 from __future__ import annotations
 
 import functools
@@ -15,6 +6,7 @@ import json
 import os
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -61,29 +53,64 @@ def extract_json(raw: str) -> dict[str, Any] | None:
     return None
 
 
+class LLMConfigurationError(ValueError):
+    """Missing or invalid chat API settings."""
+
+
+def chat_backend() -> str:
+    return os.getenv("LOCAL_LLM_BACKEND", "openai_compatible").strip().lower()
+
+
+def chat_model_name(backend: str) -> str:
+    default = {"ollama": "qwen3:4b", "huggingface": "Qwen/Qwen3-4B"}.get(backend, "")
+    return os.getenv("LOCAL_LLM_MODEL", "").strip() or default
+
+
+def embedding_backend() -> str:
+    default = "ollama" if chat_backend() == "ollama" else "huggingface"
+    return os.getenv("LOCAL_EMBED_BACKEND", default).strip().lower()
+
+
+def embedding_model_name(backend: str) -> str:
+    default = "qwen3-embedding:0.6b" if backend == "ollama" else "Qwen/Qwen3-Embedding-0.6B"
+    return os.getenv("LOCAL_EMBED_MODEL", "").strip() or default
+
+
 @functools.lru_cache(maxsize=2)
 def get_llm(
     model_name: str | None = None,
     backend: str | None = None,
     max_new_tokens: int = 768,
 ) -> BaseChatModel:
-    """Load the local lightweight chat model once and reuse across all graph nodes.
-
-    Env vars:
-      LOCAL_LLM_BACKEND: "huggingface" (default) | "ollama" | "openai_compatible"
-                         (use "openai_compatible" for vLLM / ninfer / SGLang on Colab G4/A100/L4)
-      LOCAL_LLM_MODEL:   Model id (e.g. "Qwen/Qwen3-4B", "qwen3:4b", "Qwen4-35B-A3B")
-      LLM_BASE_URL:      OpenAI-compatible base URL (e.g. "https://xxxx.trycloudflare.com/v1")
-      LLM_API_KEY:       Bearer token for OpenAI-compatible server (default "local")
-    """
-    backend = (backend or os.getenv("LOCAL_LLM_BACKEND", "huggingface")).lower().strip()
+    """Load the shared chat client once for all graph nodes."""
+    backend = (backend or chat_backend()).strip().lower()
+    chosen = model_name or chat_model_name(backend)
 
     if backend == "openai_compatible":
         from langchain_openai import ChatOpenAI
 
-        chosen = model_name or os.getenv("LOCAL_LLM_MODEL", "Qwen/Qwen3-4B")
-        base_url = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1").rstrip("/")
-        api_key = os.getenv("LLM_API_KEY", "local")
+        base_url = os.getenv("LLM_BASE_URL", "").strip().rstrip("/")
+        api_key = os.getenv("LLM_API_KEY", "").strip()
+        missing = [
+            name for name, value in (
+                ("LLM_BASE_URL", base_url),
+                ("LOCAL_LLM_MODEL", chosen),
+                ("LLM_API_KEY", api_key),
+            ) if not value
+        ]
+        if missing:
+            raise LLMConfigurationError("Заполни настройки API в .env — " + ", ".join(missing) + ".")
+        try:
+            url = urlsplit(base_url)
+            valid_url = (
+                url.scheme in {"http", "https"} and url.hostname
+                and url.username is None and not url.query and not url.fragment
+                and not url.path.rstrip("/").endswith("/chat/completions")
+            )
+        except ValueError:
+            valid_url = False
+        if not valid_url:
+            raise LLMConfigurationError("Укажи базовый адрес API в LLM_BASE_URL, например https://провайдер/v1.")
         return ChatOpenAI(
             model=chosen,
             base_url=base_url,
@@ -97,7 +124,6 @@ def get_llm(
     if backend == "ollama":
         from langchain_ollama import ChatOllama
 
-        chosen = model_name or os.getenv("LOCAL_LLM_MODEL", "qwen3:4b")
         base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
         if "qwen3" in chosen.lower():
             class _NoThinkChatOllama(ChatOllama):
@@ -135,7 +161,6 @@ def get_llm(
     from langchain_huggingface import ChatHuggingFace, HuggingFacePipeline
     from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline
 
-    chosen = model_name or os.getenv("LOCAL_LLM_MODEL", "Qwen/Qwen3-4B")
     has_cuda = torch.cuda.is_available()
     device_label = "CUDA" if has_cuda else "CPU"
     print(f"[Compliance RAG] Loading LLM '{chosen}' on {device_label} (first run downloads from HuggingFace)...", flush=True)
@@ -178,19 +203,13 @@ def get_embeddings(
     model_name: str | None = None,
     backend: str | None = None,
 ) -> Embeddings:
-    """Load local multilingual embeddings (default: Qwen/Qwen3-Embedding-0.6B).
-
-    Note: When LOCAL_LLM_BACKEND='openai_compatible' (e.g. vLLM / ninfer serving only chat),
-    embeddings default to local 'huggingface' unless LOCAL_EMBED_BACKEND or EMBED_BASE_URL is set.
-    """
-    llm_backend = os.getenv("LOCAL_LLM_BACKEND", "huggingface").lower().strip()
-    default_embed_backend = "huggingface" if llm_backend == "openai_compatible" else llm_backend
-    backend = (backend or os.getenv("LOCAL_EMBED_BACKEND", default_embed_backend)).lower().strip()
+    """Load embeddings, keeping local Qwen as the default in API chat mode."""
+    backend = (backend or embedding_backend()).strip().lower()
+    chosen = model_name or embedding_model_name(backend)
 
     if backend == "openai_compatible":
         from langchain_openai import OpenAIEmbeddings
 
-        chosen = model_name or os.getenv("LOCAL_EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B")
         base_url = os.getenv("EMBED_BASE_URL", os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1")).rstrip("/")
         api_key = os.getenv("EMBED_API_KEY", os.getenv("LLM_API_KEY", "local"))
         return OpenAIEmbeddings(
@@ -205,14 +224,12 @@ def get_embeddings(
     if backend == "ollama":
         from langchain_ollama import OllamaEmbeddings
 
-        chosen = model_name or os.getenv("LOCAL_EMBED_MODEL", "qwen3-embedding:0.6b")
         base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
         return OllamaEmbeddings(model=chosen, base_url=base_url)
 
     import torch
     from langchain_huggingface import HuggingFaceEmbeddings
 
-    chosen = model_name or os.getenv("LOCAL_EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"[Compliance RAG] Loading embeddings '{chosen}' on {device.upper()} (first run downloads ~1.2 GB)...", flush=True)
 
