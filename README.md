@@ -24,108 +24,93 @@ OpenRouter принимает одним ключом запросы чата и
 
 Провайдер получает тексты индексируемых фрагментов, вопросы и контекст диалога. Используйте публичные материалы для демо, поскольку по условиям бесплатного сервиса NVIDIA входные данные могут журналироваться. [Условия модели эмбеддингов](https://openrouter.ai/nvidia/nemotron-3.5-embed-1b:free).
 
-
-## 1. Architecture Overview
+## 1. Обзор архитектуры
 
 ```mermaid
 flowchart TD
-    DOCS["Official Policies (.pdf / .md / .txt / .html)"] --> DA["Data Agent (LegalChunker + Metadata)"]
-    DA --> JSON["Canonical JSON + manifest.json"]
-    JSON --> IDX["ToSStore Index (Vectorstore + Cached BM25Okapi)"]
+    DOCS["Официальные политики (.pdf / .md / .txt / .html)"] --> DA["Data Agent (LegalChunker + метаданные)"]
+    DA --> JSON["Канонический JSON + manifest.json"]
+    JSON --> IDX["Индекс ToSStore (векторное хранилище + кэш BM25Okapi)"]
 
-    Q["User Compliance Question"] --> P["Planner Agent (DAG Decomposition + version_mode)"]
-    P --> R["Retriever Agent (Hybrid Vector + BM25 RRF + Version Router)"]
+    Q["Вопрос пользователя по комплаенсу"] --> P["Planner Agent (DAG-декомпозиция + version_mode)"]
+    P --> R["Retriever Agent (гибридный Vector + BM25 RRF + маршрутизатор версий)"]
     IDX --> R
-    R --> C["Critic Agent (Sufficiency & Version Conflict Check)"]
-    C -->|"search_more (attempts < 2)"| R
-    C -->|"pass / clarify / insufficient"| A["Answer Agent (Grounded Synthesis + [1], [2] Citations)"]
-    A --> OUT["Cited Answer & Version Audit"]
+    R --> C["Critic Agent (проверка достаточности и конфликтов версий)"]
+    C -->|"search_more (попыток < 2)"| R
+    C -->|"pass / clarify / insufficient"| A["Answer Agent (обоснованный синтез + ссылки [1], [2])"]
+    A --> OUT["Ответ со ссылками и аудитом версий"]
 ```
 
 ---
 
-### Critic checks
+### Проверки Критика
 
-The [Critic](compliance_rag/critic_agent/critic_agent.py) audits evidence before synthesis. It receives
-the question, recent dialogue, lookup plan, retrieval scope and document excerpts. The model
-evaluates meaning, exceptions and conflicts. Python validates the verdict, step coverage, citation
-IDs and explicit edition tags (R1/Y2/v3 or full commit SHA). A comparison requires two editions
-of the same document. Metadata alone cannot prove that a statement is true.
+[Критик](compliance_rag/critic_agent/critic_agent.py) проверяет найденные доказательства перед синтезом ответа. Он получает вопрос, недавний диалог, план поиска, область выборки и фрагменты документов. Модель оценивает смысл, исключения и противоречия. Код на Python валидирует вердикт, покрытие шагов, идентификаторы цитат и явные метки редакций (`R1`/`Y2`/`v3` или полный SHA коммита). Для сравнения версий требуются две редакции одного документа. Одни лишь метаданные не могут доказать истинность утверждения.
 
-The graph preserves the original citation numbers and filters the answer context by confirmed IDs.
-It allows one extra lookup, retaining company and document filters. An unresolved conflict blocks
-a definitive answer. A clarification is shown directly to the user. Both chat endpoints return
-`confirmed_parts`, `missing_info`, `missing_step_ids`, `clarification_question` and `critic_trace`
-(decisions, follow-up queries and per-attempt timings).
+Граф сохраняет исходную нумерацию ссылок и фильтрует контекст ответа по подтверждённым идентификаторам. Он допускает один дополнительный поиск с сохранением фильтров компании и документа. Неразрешённый конфликт блокирует окончательный ответ. Запрос на уточнение показывается напрямую пользователю. Оба чат-эндпоинта возвращают `confirmed_parts`, `missing_info`, `missing_step_ids`, `clarification_question` и `critic_trace` (решения, уточняющие запросы и тайминги по попыткам).
 
 ```bash
-# Resolve all 12 fixed inputs offline, without calling a model
+# Проверить все 12 фиксированных кейсов офлайн, без вызова модели
 python -m compliance_rag.critic_agent.benchmark_runner
 
-# Use the model configured in .env (see section 5)
+# Запустить с моделью, настроенной в .env (см. раздел 5)
 python -m compliance_rag.critic_agent.benchmark_runner --run --output critic-report.json
 ```
 
-The default corpus contains abridged demo sections. For the original ranges, add
-`--evidence path/to/source_evidence.json`. This local export uses the benchmark's
-`sources` and `evidence` arrays with an additional `text` string for each range.
-The runner checks the source ID, commit and line numbers. It stops on missing IDs.
-Reports separate decisions, version relations, false passes and false blocks.
-Offline mocks exercise routing only. The 12 cases contain no verified irreconcilable conflict,
-so conflict recall needs separate labels.
+Корпус по умолчанию содержит сокращённые демо-разделы. Для оригинальных диапазонов добавьте `--evidence path/to/source_evidence.json`. Этот локальный файл использует массивы `sources` и `evidence` из бенчмарка с дополнительным полем `text` для каждого диапазона. Скрипт проверяет идентификатор источника, коммит и номера строк и останавливается при отсутствующих ID. Отчёты разделяют решения, отношения версий, ложные пропуски (false pass) и ложные блокировки (false block). Офлайн-заглушки проверяют только маршрутизацию. В 12 кейсах нет подтверждённого неразрешимого конфликта, поэтому полнота выявления конфликтов требует отдельной разметки.
 
-## 2. Folder & File Navigation Guide
+## 2. Навигация по папкам и файлам
 
 ```text
 Compliance-RAG-main/
-├── app.py                                      # FastAPI web server + CLI corpus pre-loader
-├── static/index.html                           # Web UI: upload ToS (.pdf/.md/.txt/.html), inspect JSON, Q&A + trace
-├── requirements.txt                            # OpenRouter API on Python 3.12
-├── requirements-local.txt                      # Optional local model dependencies
-├── data/                                       # Persistent local storage
-│   ├── uploads/                                # Raw uploaded official company documents
-│   ├── processed/                              # Canonical JSON hand-off files + manifest.json from DocumentAgent
-│   ├── chunks.jsonl                            # Indexed chunks
-│   └── vectorstore.json                        # Cached local embeddings
+├── app.py                                      # Веб-сервер FastAPI + CLI-загрузчик корпуса
+├── static/index.html                           # Веб-интерфейс: загрузка документов (.pdf/.md/.txt/.html), просмотр JSON, Q&A и трассировка
+├── requirements.txt                            # Зависимости для OpenRouter API на Python 3.12
+├── requirements-local.txt                      # Опциональные зависимости для локальных моделей
+├── data/                                       # Постоянное локальное хранилище
+│   ├── uploads/                                # Исходные загруженные документы компаний
+│   ├── processed/                              # Канонические JSON-файлы и manifest.json от DocumentAgent
+│   ├── chunks.jsonl                            # Проиндексированные чанки
+│   └── vectorstore.json                        # Кэшированные эмбеддинги
 ├── compliance_rag/
-│   ├── llm.py                                  # Shared local Qwen LLM & Qwen3-Embedding-0.6B (HuggingFace / Ollama)
-│   ├── graph.py                                # LangGraph StateGraph orchestrating the 4 separated agents
+│   ├── llm.py                                  # Единый клиент LLM и эмбеддингов (OpenRouter / HuggingFace / Ollama)
+│   ├── graph.py                                # LangGraph StateGraph, объединяющий 4 разделённых агента
 │   │
-│   ├── data_agent/                             # [Part 1: Document Agent, Legal Chunker & Indexing]
+│   ├── data_agent/                             # [Часть 1: Document Agent, Legal Chunker и индексация]
 │   │   ├── schemas.py                          # ChunkingConfig, LoadedFile, DocumentMetadata, Chunk, DocumentPackageJSON
-│   │   ├── file_converter.py                   # PDF (pymupdf4llm) / MD / TXT / HTML loader + header/footer & clause parser
-│   │   ├── chunker.py                          # LegalChunker: UTF-8 BPE tokens, tables, lists, dedup, legal features
-│   │   ├── document_agent.py                   # DocumentAgent: processes files -> cached JSON files + manifest.json
-│   │   ├── metadata.py                         # Deterministic metadata + optional local-Qwen MetadataAgent
-│   │   ├── embedding.py                        # ToSStore: lazy embeddings, vector reuse, cached BM25Okapi, ingest_json()
-│   │   ├── pipeline.py                         # Single file / folder ingestion helpers + CLI
-│   │   ├── corpus.py                           # OpenTermsArchive (pga-versions) git history & section diff CLI
-│   │   └── demo_corpus.py                      # Built-in Reddit (R1/R2) & YouTube (Y1/Y2) benchmark corpus
+│   │   ├── file_converter.py                   # Загрузчик PDF (pymupdf4llm) / MD / TXT / HTML + парсер заголовков и пунктов
+│   │   ├── chunker.py                          # LegalChunker: оценка токенов UTF-8 BPE, таблицы, списки, дедупликация, юридические признаки
+│   │   ├── document_agent.py                   # DocumentAgent: обработка файлов -> кэшированные JSON-файлы + manifest.json
+│   │   ├── metadata.py                         # Детерминированные метаданные + опциональный MetadataAgent на LLM
+│   │   ├── embedding.py                        # ToSStore: ленивые эмбеддинги, переиспользование векторов, кэш BM25Okapi, ingest_json()
+│   │   ├── pipeline.py                         # Утилиты и CLI для загрузки отдельных файлов и папок
+│   │   ├── corpus.py                           # CLI для истории git OpenTermsArchive (pga-versions) и diff разделов
+│   │   └── demo_corpus.py                      # Встроенный бенчмарк-корпус Reddit (R1/R2) и YouTube (Y1/Y2)
 │   │
-│   ├── planner_agent/                          # [Part 2a: Query Decomposition & History Resolution]
-│   │   └── planner_agent.py                    # PlannerAgent: DAG validation, _topo_sort, version_mode ("latest"|"all")
+│   ├── planner_agent/                          # [Часть 2a: декомпозиция запросов и разрешение истории]
+│   │   └── planner_agent.py                    # PlannerAgent: валидация DAG, _topo_sort, version_mode ("latest"|"all")
 │   │
-│   ├── retriever_agent/                        # [Part 2b: Version Routing & Hybrid Retrieval]
-│   │   ├── retriever_agent.py                  # RetrieverAgent (+ RetrieverAgent.from_json(path), min_score filter)
-│   │   ├── baseline_rag.py                     # Non-agentic baseline RAG on local Qwen for evaluation comparison
-│   │   └── calibrate.py                        # Threshold calibration sweep (0.10..0.90) -> eval/results/calibration.json
+│   ├── retriever_agent/                        # [Часть 2b: маршрутизация версий и гибридный поиск]
+│   │   ├── retriever_agent.py                  # RetrieverAgent (+ RetrieverAgent.from_json(path), фильтр min_score)
+│   │   ├── baseline_rag.py                     # Неагентный базовый RAG для сравнительной оценки
+│   │   └── calibrate.py                        # Калибровка порога схожести (0.10..0.90) -> eval/results/calibration.json
 │   │
-│   ├── critic_agent/                           # [Part 3a: Sufficiency & Version Critic]
+│   ├── critic_agent/                           # [Часть 3a: критик достаточности и версий]
 │   │   ├── critic_agent.py                     # CriticAgent + CriticVerdict (pass | search_more | clarify | insufficient)
-│   │   ├── benchmark.json                      # 30 benchmark questions & 12 Critic test cases
-│   │   └── benchmark_runner.py                 # Evaluates CriticAgent on critic_agent/benchmark.json critic_cases
+│   │   ├── benchmark.json                      # 30 вопросов бенчмарка и 12 кейсов Критика
+│   │   └── benchmark_runner.py                 # Оценка CriticAgent на critic_cases из critic_agent/benchmark.json
 │   │
-│   └── answer_agent/                           # [Part 3b: Grounded Cited Answer Synthesis]
-│       └── answer_agent.py                     # AnswerAgent: strictly grounded answer with [1], [2] clause citations
-├── eval/                                       # Evaluation, benchmarks & failure analysis
-│   ├── metrics.py                              # Retrieval, span, citation, faithfulness, conflict & abstention metrics
-│   ├── run_evaluation.py                       # 3-way ablation runner -> summary.json, per_question.csv, metrics_table.md, failure_analysis.md
-│   ├── run_legalbench_rag.py                   # LegalBench-RAG-mini (PrivacyQA) span-level evaluator vs paper baselines
-│   └── results/                                # Evaluation artifacts & calibration curve
+│   └── answer_agent/                           # [Часть 3b: синтез ответа с цитированием пунктов]
+│       └── answer_agent.py                     # AnswerAgent: строго обоснованный ответ со ссылками [1], [2]
+├── eval/                                       # Оценка качества, бенчмарки и анализ ошибок
+│   ├── metrics.py                              # Метрики поиска, символьных спанов, цитирования, достоверности, конфликтов и отказов
+│   ├── run_evaluation.py                       # 3-режимный запуск оценки -> summary.json, per_question.csv, metrics_table.md, failure_analysis.md
+│   ├── run_legalbench_rag.py                   # Оценка на LegalBench-RAG-mini (PrivacyQA) в сравнении с бейзлайнами статьи
+│   └── results/                                # Артефакты оценки и кривая калибровки
 └── tests/
-    ├── test_pipeline.py                        # End-to-end pipeline, JSON hand-off & Web API tests
-    ├── test_metrics.py                         # Unit tests for every metric in eval/metrics.py (offline)
-    └── test_agents.py                          # Unit tests for Planner/Critic/Router, calibration & 3-way smoke test (offline)
+    ├── test_pipeline.py                        # Сквозные тесты пайплайна, JSON-контракта и веб-API
+    ├── test_metrics.py                         # Модульные тесты всех метрик из eval/metrics.py (офлайн)
+    └── test_agents.py                          # Модульные тесты Planner/Critic/Router, калибровки и 3-режимный смоук-тест (офлайн)
 ```
 
 ---
@@ -157,9 +142,9 @@ python -m eval.run_evaluation --modes no_critic full_agentic --limit 1 --output-
 
 ---
 
-## 4. Document Agent JSON Hand-Off Contract
+## 4. JSON-контракт передачи данных Document Agent
 
-Whenever a document is processed via `DocumentAgent`, `python -m compliance_rag.data_agent.pipeline`, or Web UI upload (`POST /api/upload`), the Document Agent writes a canonical JSON file to `data/processed/<company>/<document>__<version>.json` and registers it in `data/processed/manifest.json`:
+При обработке документа через `DocumentAgent`, `python -m compliance_rag.data_agent.pipeline` или загрузку в веб-интерфейсе (`POST /api/upload`) агент сохраняет канонический JSON-файл по пути `data/processed/<company>/<document>__<version>.json` и регистрирует его в `data/processed/manifest.json`:
 
 ```json
 {
@@ -185,10 +170,10 @@ Whenever a document is processed via `DocumentAgent`, `python -m compliance_rag.
 }
 ```
 
-Downstream agents consume these JSON files directly:
+Нижележащие агенты используют эти JSON-файлы напрямую:
 - `ToSStore.ingest_json(json_path)`
 - `RetrieverAgent.from_json(json_path)`
-- Web UI / API: `GET /api/document-json?doc_id=<doc_id>`
+- Веб-интерфейс / API: `GET /api/document-json?doc_id=<doc_id>`
 
 ---
 
@@ -200,33 +185,33 @@ Downstream agents consume these JSON files directly:
 - После изменения `.env` перезапустите приложение. Настройки из окружения терминала имеют приоритет над `.env`.
 - Для другого OpenAI-совместимого сервиса явно задайте `LOCAL_LLM_BACKEND=openai_compatible`, `LLM_BASE_URL`, `LLM_API_KEY`, `LOCAL_LLM_MODEL` и `LOCAL_EMBED_MODEL`. Для отдельного сервера эмбеддингов используйте `EMBED_BASE_URL` и `EMBED_API_KEY`.
 
-### Share Public Link (Team / Defense)
+### Публичная ссылка (для команды / защиты)
 
-Add `--share` (or run `.\share_public.ps1`) to automatically open a temporary public `https://....trycloudflare.com` URL that teammates and your professor can open in any browser:
+Добавьте `--share` (или запустите `.\share_public.ps1`), чтобы автоматически открыть временный публичный URL `https://....trycloudflare.com`, который можно открыть в любом браузере:
 
 ```powershell
-# Option 1: Using local Ollama on your PC
+# Вариант 1: локальный Ollama на вашем ПК
 .\share_public.ps1
 
-# Option 2: Using a Colab Ollama tunnel URL
+# Вариант 2: туннель Ollama из Google Colab
 .\share_public.ps1 -OllamaUrl "https://YOUR-COLAB-TUNNEL.trycloudflare.com"
 
-# Option 3: Direct Python command (works on Windows PC and Google Colab!)
+# Вариант 3: прямой запуск Python (работает на Windows и в Google Colab)
 .\.venv\Scripts\python.exe app.py --share
 ```
 
 ---
 
-## 6. Run on Google Colab (T4 / L4 / A100 GPU)
+## 6. Запуск в Google Colab (GPU T4 / L4 / A100)
 
-Use this optional setup to reproduce local Qwen experiments. Set a fresh storage path before seeding the corpus.
+Используйте эту опциональную конфигурацию для воспроизведения экспериментов с локальными моделями Qwen. Перед загрузкой корпуса задайте чистую папку хранилища.
 
 ```python
 !pip install -q -r requirements-local.txt
 
 import os, subprocess, time
 os.environ["LOCAL_LLM_BACKEND"] = "huggingface"
-os.environ["LOCAL_LLM_MODEL"] = "Qwen/Qwen3-4B"          # or "Qwen/Qwen3-1.7B"
+os.environ["LOCAL_LLM_MODEL"] = "Qwen/Qwen3-4B"          # или "Qwen/Qwen3-1.7B"
 os.environ["LOCAL_EMBED_BACKEND"] = "huggingface"
 os.environ["LOCAL_EMBED_MODEL"] = "Qwen/Qwen3-Embedding-0.6B"
 os.environ["COMPLIANCE_DATA_DIR"] = "/content/compliance-rag-qwen"
@@ -238,30 +223,30 @@ from google.colab import output
 output.serve_kernel_port_as_window(8000)
 ```
 
-To run the full benchmark suite on Colab GPU:
+Запуск полного набора бенчмарков на GPU в Colab:
 
 ```python
-# 1. Calibrate abstention threshold
+# 1. Калибровка порога отказа от ответа (abstention)
 !python -m compliance_rag.retriever_agent.calibrate --apply
 
-# 2. Run 3-way ablation benchmark (30 questions: baseline vs no_critic vs full_agentic)
+# 2. 3-режимная абляция (30 вопросов: baseline vs no_critic vs full_agentic)
 !python -m eval.run_evaluation --modes baseline no_critic full_agentic --dataset compliance_rag/critic_agent/benchmark.json --output-dir eval/runs/colab --seed 42
 
-# 3. Run Critic standalone benchmark (12 cases)
+# 3. Отдельный бенчмарк Критика (12 кейсов)
 !python -m compliance_rag.critic_agent.benchmark_runner --run --output eval/runs/critic_report.json
 
-# 4. Run LegalBench-RAG-mini (PrivacyQA)
+# 4. Внешний бенчмарк LegalBench-RAG-mini (PrivacyQA)
 !python -m eval.run_legalbench_rag
 ```
 
 ---
 
-## 7. Latest Benchmark Metrics (Colab L4 — `qwen3:30b-a3b` + `qwen3-embedding:0.6b`)
+## 7. Последние метрики бенчмарка (Colab L4 — `qwen3:30b-a3b` + `qwen3-embedding:0.6b`)
 
-- **Dataset:** `compliance_rag/critic_agent/benchmark.json` (`--limit 10`, seed `42`, top-k `4`, judge `heuristic`)
-- **Full artifacts:** `eval/results/metrics_table.md`, `eval/results/summary.json`, `eval/results/per_question.csv`, `eval/results/failure_analysis.md`
+- **Набор данных:** `compliance_rag/critic_agent/benchmark.json` (`--limit 10`, seed `42`, top-k `4`, судья `heuristic`)
+- **Полные артефакты:** `eval/results/metrics_table.md`, `eval/results/summary.json`, `eval/results/per_question.csv`, `eval/results/failure_analysis.md`
 
-| Metric | Baseline | No Critic | Full Agentic | KP1 Target |
+| Метрика | Baseline | No Critic | Full Agentic | Цель КП1 |
 | --- | ---: | ---: | ---: | ---: |
 | Precision@4 | 25.00% | 27.50% | 27.50% | — |
 | Recall@4 | 80.00% | 90.00% | 90.00% | — |
@@ -269,18 +254,18 @@ To run the full benchmark suite on Colab GPU:
 | Recall@8 | 80.00% | 95.00% | 95.00% | — |
 | MRR | 0.850 | 0.825 | 0.783 | — |
 | nDCG@5 | 0.792 | 0.822 | 0.792 | — |
-| Version Routing Accuracy | 87.50% | 78.75% | 83.81% | > baseline |
-| Citation Accuracy (Exact) | 75.00% | 95.00% | 30.00% | — |
-| Citation Accuracy (Relaxed) | 77.50% | 95.00% | 30.00% | >= 80% |
+| Точность маршрутизации версий (Version Routing Accuracy) | 87.50% | 78.75% | 83.81% | > baseline |
+| Точность цитирования (Exact) | 75.00% | 95.00% | 30.00% | — |
+| Точность цитирования (Relaxed) | 77.50% | 95.00% | 30.00% | >= 80% |
 | Citation Precision | 93.33% | 47.50% | 5.00% | — |
 | Citation Recall | 75.00% | 95.00% | 25.00% | — |
-| Stale Citation Rate | 17.50% | 5.00% | 0.00% | 0% |
-| Faithfulness | 0.908 | 0.802 | 0.550 | >= 0.85 |
-| Hallucination Rate | 0.092 | 0.198 | 0.450 | <= 0.15 |
-| Answer Correctness | 0.616 | 0.616 | 0.372 | — |
-| Mean Latency (s) | 11.012s | 37.391s | 80.977s | — |
-| P95 Latency (s) | 16.600s | 67.038s | 121.357s | — |
-| Avg LLM Calls / Query | 1.00 | 2.00 | 3.10 | — |
-| Critic Retry Rate | 0.00% | 0.00% | 70.00% | — |
+| Доля устаревших ссылок (Stale Citation Rate) | 17.50% | 5.00% | 0.00% | 0% |
+| Достоверность (Faithfulness) | 0.908 | 0.802 | 0.550 | >= 0.85 |
+| Доля галлюцинаций (Hallucination Rate) | 0.092 | 0.198 | 0.450 | <= 0.15 |
+| Корректность ответа (Answer Correctness) | 0.616 | 0.616 | 0.372 | — |
+| Средняя задержка (Mean Latency, с) | 11.012s | 37.391s | 80.977s | — |
+| P95 задержка (P95 Latency, с) | 16.600s | 67.038s | 121.357s | — |
+| Среднее число вызовов LLM на запрос | 1.00 | 2.00 | 3.10 | — |
+| Доля повторных поисков Критика (Critic Retry Rate) | 0.00% | 0.00% | 70.00% | — |
 
-*(Note: `Version Conflict` and `Abstention F1` are `0.00` on `--limit 10` because Q01–Q10 contain only `direct`/`multi_evidence` questions; version-change and unanswerable questions are in Q11–Q30.)*
+*(Метрики `Version Conflict` и `Abstention F1` равны `0.00` при `--limit 10`, так как вопросы Q01–Q10 относятся только к типам `direct` и `multi_evidence`; вопросы на сравнение версий и безответные вопросы находятся в диапазоне Q11–Q30.)*
