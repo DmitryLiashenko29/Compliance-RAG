@@ -80,10 +80,23 @@ class ScriptedQwenMock(SimpleChatModel):
 
 class ComplianceRAGTests(unittest.TestCase):
     def test_api_configuration_requires_a_base_url_and_key(self) -> None:
+        from compliance_rag.llm import chat_backend
+
         get_llm.cache_clear()
         self.addCleanup(get_llm.cache_clear)
-        with patch.dict(os.environ, {"LOCAL_LLM_MODEL": "test/model"}, clear=True):
-            with self.assertRaisesRegex(LLMConfigurationError, "LLM_BASE_URL, LLM_API_KEY"):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(chat_backend(), "huggingface")
+
+        with patch.dict(
+            os.environ,
+            {
+                "LOCAL_LLM_BACKEND": "openai_compatible",
+                "LLM_BASE_URL": "https://example.test/v1",
+                "LOCAL_LLM_MODEL": "test/model",
+            },
+            clear=True,
+        ):
+            with self.assertRaisesRegex(LLMConfigurationError, "LLM_API_KEY"):
                 get_llm()
             os.environ["LLM_BASE_URL"] = "https://example.test/v1/chat/completions"
             os.environ["LLM_API_KEY"] = "fixture-only"

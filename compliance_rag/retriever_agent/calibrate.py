@@ -47,7 +47,7 @@ def best_score(agent: RetrieverAgent, question: str, company: str | None = None,
 
 
 def load_calibration_questions(dataset_path: str | Path, include_ood: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    data = json.loads(Path(dataset_path).read_text(encoding="utf-8"))
+    data = json.loads(Path(dataset_path).read_text(encoding="utf-8-sig"))
     answerable, unanswerable = [], []
     for q in data.get("questions", []):
         if q.get("type") == "ambiguous" or q.get("expected_behavior") == "clarify":
@@ -151,6 +151,9 @@ def load_calibrated_threshold(config_path: str | Path = DEFAULT_CONFIG_PATH, def
 
 
 def main() -> None:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     p = argparse.ArgumentParser(description="Calibrate RetrieverAgent abstention threshold")
     p.add_argument("--dataset", default=str(DEFAULT_DATASET))
     p.add_argument("--store-dir", default="data")
