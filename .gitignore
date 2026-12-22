@@ -1,4 +1,14 @@
-data_for_API.env
-.idea/
-__pycache__/
 .venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+!.env.example
+eval/runs/

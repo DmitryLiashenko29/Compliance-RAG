@@ -1,0 +1,1856 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Комплаенс-Ассистент — Анализ соглашений и политик</title>
+  <style>
+    :root {
+      --navy-950: #0b1628;
+      --navy-900: #0f1e36;
+      --navy-850: #132542;
+      --navy-800: #162947;
+      --navy-700: #1e365c;
+      --gold-500: #c89b4b;
+      --gold-400: #d8ad5e;
+      --gold-soft: rgba(200, 155, 75, 0.16);
+      --sidebar-text: #f1f5f9;
+      --sidebar-muted: #94a3b8;
+      --sidebar-border: rgba(255, 255, 255, 0.10);
+
+      --canvas: #f6f5f0;
+      --surface: #ffffff;
+      --surface-subtle: #faf9f6;
+      --border: #e4e1d8;
+      --border-strong: #d4cfc3;
+      --ink: #132238;
+      --ink-secondary: #435368;
+      --ink-muted: #6e7c8f;
+
+      --accent: #183661;
+      --accent-hover: #102647;
+
+      --emerald-bg: #e8f5ee;
+      --emerald-fg: #146c43;
+      --slate-bg: #eef2f6;
+      --slate-fg: #475569;
+      --danger-bg: #fef2f2;
+      --danger-fg: #b42318;
+      --danger-border: #fecaca;
+
+      --shadow-sm: 0 1px 2px rgba(15, 30, 54, 0.05);
+      --shadow-md: 0 4px 14px rgba(15, 30, 54, 0.07);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+    }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', Roboto, sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom thin scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.28); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.45); }
+    aside ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); }
+    aside ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.30); }
+
+    /* ================= Sidebar ================= */
+    aside {
+      background: linear-gradient(180deg, var(--navy-900) 0%, var(--navy-950) 100%);
+      color: var(--sidebar-text);
+      border-right: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 20px 18px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--sidebar-border);
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(200, 155, 75, 0.22), rgba(200, 155, 75, 0.08));
+      border: 1px solid rgba(200, 155, 75, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--gold-400);
+    }
+
+    .brand h1 {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 1.12rem;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: 0.01em;
+      color: #ffffff;
+    }
+
+    .brand .sub {
+      font-size: 0.75rem;
+      color: var(--sidebar-muted);
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+
+    .side-card {
+      background: var(--navy-800);
+      border: 1px solid var(--sidebar-border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+
+    .side-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 11px;
+      gap: 8px;
+    }
+
+    .side-card h2 {
+      font-size: 0.84rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: #e2e8f0;
+      margin: 0;
+    }
+
+    .side-card label {
+      display: block;
+      font-size: 0.74rem;
+      font-weight: 500;
+      color: #cbd5e1;
+      margin-bottom: 4px;
+    }
+
+    .side-card input[type="text"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: var(--radius-sm);
+      font-size: 0.83rem;
+      background: rgba(11, 22, 40, 0.65);
+      color: #f8fafc;
+      margin-bottom: 10px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .side-card input[type="text"]::placeholder {
+      color: #64748b;
+    }
+
+    .side-card input[type="text"]:focus {
+      border-color: var(--gold-500);
+      box-shadow: 0 0 0 2px rgba(200, 155, 75, 0.22);
+    }
+
+    /* Custom file picker */
+    .file-drop {
+      position: relative;
+      border: 1px dashed rgba(200, 155, 75, 0.45);
+      border-radius: 8px;
+      background: rgba(11, 22, 40, 0.48);
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .file-drop:hover, .file-drop.dragover {
+      border-color: var(--gold-400);
+      background: rgba(200, 155, 75, 0.10);
+    }
+
+    .file-drop input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    .file-drop-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      background: rgba(200, 155, 75, 0.15);
+      color: var(--gold-400);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .file-drop-text {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .file-drop-name {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-drop-hint {
+      font-size: 0.7rem;
+      color: var(--sidebar-muted);
+      margin-top: 1px;
+    }
+
+    .row-inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .row-inline input[type="checkbox"] {
+      accent-color: var(--gold-500);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    /* Buttons */
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 8px 13px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s, transform 0.08s, opacity 0.15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    button:active:not(:disabled) { transform: translateY(0.5px); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-gold {
+      background: linear-gradient(135deg, var(--gold-500), #b8893a);
+      color: #0b1628;
+      width: 100%;
+      padding: 9px 14px;
+    }
+    .btn-gold:hover:not(:disabled) {
+      background: linear-gradient(135deg, var(--gold-400), var(--gold-500));
+    }
+
+    .btn-side-ghost {
+      background: rgba(255, 255, 255, 0.07);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 4px 9px;
+      font-size: 0.73rem;
+    }
+    .btn-side-ghost:hover:not(:disabled) {
+      background: rgba(200, 155, 75, 0.18);
+      border-color: rgba(200, 155, 75, 0.45);
+      color: #ffffff;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      color: var(--ink);
+      border-color: #bfb8aa;
+    }
+
+    .upload-status {
+      font-size: 0.75rem;
+      margin-top: 8px;
+      min-height: 16px;
+      line-height: 1.35;
+      color: var(--sidebar-muted);
+    }
+    .upload-status.ok { color: #6ee7b7; }
+    .upload-status.err { color: #fca5a5; }
+
+    /* Document list in sidebar */
+    .corpus-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 160px;
+    }
+
+    .doc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      overflow-y: auto;
+      max-height: 290px;
+      padding-right: 2px;
+    }
+
+    .doc-empty {
+      font-size: 0.76rem;
+      color: var(--sidebar-muted);
+      line-height: 1.45;
+      padding: 10px 8px;
+      text-align: center;
+      border: 1px dashed rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+    }
+
+    .doc-item {
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 8px;
+      padding: 9px 10px;
+      background: rgba(11, 22, 40, 0.48);
+      font-size: 0.79rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .doc-item:hover {
+      border-color: rgba(200, 155, 75, 0.38);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .doc-item.active {
+      border-color: var(--gold-500);
+      background: rgba(200, 155, 75, 0.14);
+    }
+
+    .doc-title {
+      color: #f8fafc;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    .doc-company {
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .doc-meta {
+      color: var(--sidebar-muted);
+      font-size: 0.71rem;
+      margin-top: 5px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 0.67rem;
+      font-weight: 600;
+    }
+    .pill.latest { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.30); }
+    .pill.old { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }
+
+    .json-link {
+      color: var(--gold-400);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .json-link:hover { text-decoration: underline; }
+
+    .del-btn {
+      background: transparent;
+      color: #64748b;
+      padding: 2px 6px;
+      font-size: 1rem;
+      line-height: 1;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .del-btn:hover {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+    }
+
+    /* Compact system status footer */
+    .system-footer {
+      border-top: 1px solid var(--sidebar-border);
+      padding-top: 10px;
+      font-size: 0.71rem;
+      color: var(--sidebar-muted);
+      line-height: 1.45;
+    }
+
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #cbd5e1;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
+      flex-shrink: 0;
+    }
+
+    .sys-detail {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ================= Main Workspace ================= */
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--canvas);
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 18px;
+      align-items: center;
+      box-shadow: var(--shadow-sm);
+      z-index: 2;
+    }
+
+    .scope-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--ink-secondary);
+    }
+
+    .scope-group strong {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .topbar select {
+      padding: 7px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      font-size: 0.83rem;
+      font-family: inherit;
+      background: var(--surface-subtle);
+      color: var(--ink);
+      min-width: 190px;
+      max-width: 300px;
+      outline: none;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .topbar select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(24, 54, 97, 0.12);
+    }
+
+    .scope-counter {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .topbar-actions {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Chat stream */
+    .chat-box {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .chat-inner {
+      width: 100%;
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Welcome card */
+    .welcome-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--gold-500);
+      border-radius: var(--radius-lg);
+      padding: 24px 26px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .welcome-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.73rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #8a6421;
+      background: rgba(200, 155, 75, 0.14);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    .welcome-card h2 {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 1.28rem;
+      margin: 0 0 8px 0;
+      color: var(--ink);
+    }
+
+    .welcome-card p {
+      margin: 0 0 16px 0;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--ink-secondary);
+    }
+
+    .sample-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+    }
+
+    .sample-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .sample-chip {
+      background: var(--surface-subtle);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 0.81rem;
+      font-weight: 500;
+      text-align: left;
+      transition: all 0.15s;
+    }
+
+    .sample-chip:hover {
+      background: #fff;
+      border-color: var(--gold-500);
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Messages */
+    .msg {
+      border-radius: var(--radius-lg);
+      line-height: 1.6;
+      font-size: 0.92rem;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      max-width: 78%;
+      background: linear-gradient(135deg, #163057, #102442);
+      color: #ffffff;
+      padding: 12px 17px;
+      box-shadow: 0 2px 8px rgba(15, 30, 54, 0.14);
+      border-bottom-right-radius: 4px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      padding: 16px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .msg.bot.error-msg {
+      border-left-color: var(--danger-fg);
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger-fg);
+    }
+
+    .bot-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #f0ede6;
+      gap: 10px;
+    }
+
+    .bot-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+
+    .bot-name-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--gold-500);
+    }
+
+    .copy-btn {
+      background: transparent;
+      color: var(--ink-muted);
+      border: 1px solid transparent;
+      padding: 3px 8px;
+      font-size: 0.74rem;
+      font-weight: 500;
+    }
+    .copy-btn:hover {
+      background: var(--surface-subtle);
+      border-color: var(--border);
+      color: var(--ink);
+    }
+
+    /* Rendered Markdown inside bot answer */
+    .answer-body {
+      color: var(--ink);
+      word-break: break-word;
+    }
+    .answer-body > *:first-child { margin-top: 0; }
+    .answer-body > *:last-child { margin-bottom: 0; }
+    .answer-body p { margin: 0 0 10px 0; }
+    .answer-body h3, .answer-body h4 {
+      margin: 14px 0 6px 0;
+      font-size: 0.97rem;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .answer-body ul, .answer-body ol {
+      margin: 6px 0 10px 0;
+      padding-left: 22px;
+    }
+    .answer-body li { margin-bottom: 4px; }
+    .answer-body strong { color: #0c1b30; font-weight: 700; }
+    .answer-body code {
+      background: #f1efe9;
+      border: 1px solid #e5e1d8;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.85em;
+      font-family: Consolas, 'Courier New', monospace;
+    }
+    .answer-body blockquote {
+      margin: 8px 0;
+      padding: 6px 12px;
+      border-left: 3px solid var(--gold-500);
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+      border-radius: 0 6px 6px 0;
+    }
+
+    .cite-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(24, 54, 97, 0.09);
+      color: var(--accent);
+      border: 1px solid rgba(24, 54, 97, 0.20);
+      border-radius: 5px;
+      padding: 0 5px;
+      margin: 0 1px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      line-height: 1.45;
+      cursor: pointer;
+      vertical-align: baseline;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .cite-pill:hover {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    /* Official Sources Drawer (NO internal agent trace) */
+    details.sources-box {
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      font-size: 0.82rem;
+    }
+
+    details.sources-box summary {
+      cursor: pointer;
+      color: var(--ink-secondary);
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      user-select: none;
+      list-style: none;
+    }
+
+    details.sources-box summary::-webkit-details-marker { display: none; }
+
+    .summary-chevron {
+      display: inline-flex;
+      transition: transform 0.18s ease;
+      color: var(--gold-500);
+    }
+
+    details.sources-box[open] .summary-chevron {
+      transform: rotate(90deg);
+    }
+
+    .sources-count {
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+
+    .sources-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .source-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+      transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
+    }
+
+    .source-card.highlight {
+      border-color: var(--gold-500);
+      background: #fffdf7;
+      box-shadow: 0 0 0 3px rgba(200, 155, 75, 0.22);
+    }
+
+    .source-head {
+      font-weight: 600;
+      color: var(--ink);
+      font-size: 0.79rem;
+      margin-bottom: 5px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .source-num {
+      display: inline-block;
+      background: var(--accent);
+      color: #ffffff;
+      border-radius: 4px;
+      padding: 0 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .source-body {
+      color: var(--ink-secondary);
+      font-size: 0.79rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+
+    /* Animated pending indicator */
+    .loading-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink-secondary);
+      font-size: 0.88rem;
+    }
+
+    .typing-dots {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .typing-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold-500);
+      animation: dotPulse 1.2s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes dotPulse {
+      0%, 80%, 100% { opacity: 0.28; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1.1); }
+    }
+
+    /* Composer */
+    .composer-wrap {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 14px 24px 16px;
+    }
+
+    .composer {
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 8px 8px 8px 14px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .composer:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(24, 54, 97, 0.10);
+      background: #ffffff;
+    }
+
+    .composer textarea {
+      flex: 1;
+      border: none;
+      background: transparent;
+      resize: none;
+      min-height: 40px;
+      max-height: 150px;
+      padding: 8px 0;
+      font-size: 0.91rem;
+      line-height: 1.45;
+      font-family: inherit;
+      color: var(--ink);
+      outline: none;
+    }
+
+    .composer textarea::placeholder { color: var(--ink-muted); }
+
+    .send-btn {
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+
+    .notice-toast {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      text-align: center;
+      padding: 4px 0;
+    }
+
+    @media (max-width: 900px) {
+      body {
+        grid-template-columns: 1fr;
+        height: auto;
+        overflow: auto;
+      }
+      aside {
+        max-height: none;
+      }
+      main {
+        height: 82vh;
+        min-height: 540px;
+      }
+      .chat-box { padding: 16px; }
+      .topbar { padding: 12px 16px; }
+      .composer-wrap { padding: 12px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v18"/>
+          <path d="M5 7h14"/>
+          <path d="M7 7l-3 7h6l-3-7z"/>
+          <path d="M17 7l-3 7h6l-3-7z"/>
+          <path d="M8 21h8"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Комплаенс-Ассистент</h1>
+        <div class="sub">Правовой анализ соглашений и политик</div>
+      </div>
+    </div>
+
+    <div class="side-card">
+      <div class="side-card-head">
+        <h2>Загрузка документа</h2>
+      </div>
+      <form id="uploadForm">
+        <label for="fileInput">Официальный файл</label>
+        <div class="file-drop" id="fileDrop">
+          <input type="file" id="fileInput" accept=".pdf,.md,.markdown,.txt,.html,.htm" required />
+          <div class="file-drop-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="file-drop-text">
+            <div class="file-drop-name" id="fileNameDisplay">Выберите файл документа</div>
+            <div class="file-drop-hint">PDF, Markdown, TXT или HTML</div>
+          </div>
+        </div>
+
+        <label for="companyInput">Компания</label>
+        <input type="text" id="companyInput" placeholder="Например: Яндекс, Сбер, Reddit" required />
+
+        <label for="docNameInput">Название документа</label>
+        <input type="text" id="docNameInput" placeholder="Например: Пользовательское соглашение" required />
+
+        <label for="versionInput">Версия или дата</label>
+        <input type="text" id="versionInput" value="2026-v1" />
+
+        <label class="row-inline" for="latestCheck">
+          <input type="checkbox" id="latestCheck" checked />
+          <span>Актуальная (последняя) версия</span>
+        </label>
+
+        <button type="submit" id="uploadBtn" class="btn-gold">
+          Загрузить и проиндексировать
+        </button>
+        <div class="upload-status" id="uploadStatus" role="status"></div>
+      </form>
+    </div>
+
+    <div class="side-card corpus-card">
+      <div class="side-card-head">
+        <h2>База документов</h2>
+        <button type="button" class="btn-side-ghost" id="seedBtn" title="Загрузить демонстрационные документы для проверки">
+          + Демо-база
+        </button>
+      </div>
+      <div class="doc-list" id="docList"></div>
+    </div>
+
+    <div class="system-footer" id="modelBadge">
+      <div class="status-line">
+        <span class="status-dot"></span>
+        <span>Подключение к системе...</span>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div class="scope-group">
+        <strong>Компания:</strong>
+        <select id="companySelect" aria-label="Выбор компании">
+          <option value="">Все компании</option>
+        </select>
+      </div>
+      <div class="scope-group">
+        <strong>Документ:</strong>
+        <select id="docSelect" aria-label="Выбор документа">
+          <option value="">Все документы и версии</option>
+        </select>
+      </div>
+      <span class="scope-counter" id="scopeCounter">Документов: 0</span>
+      <div class="topbar-actions">
+        <button type="button" class="btn-secondary" id="clearChatBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+            <path d="M10 11v6"/>
+            <path d="M14 11v6"/>
+          </svg>
+          Очистить чат
+        </button>
+      </div>
+    </header>
+
+    <section class="chat-box" id="chatBox">
+      <div class="chat-inner" id="chatInner"></div>
+    </section>
+
+    <div class="composer-wrap">
+      <form class="composer" id="askForm">
+        <textarea
+          id="questionInput"
+          rows="1"
+          placeholder="Задайте вопрос по выбранному документу... (Enter — отправить, Shift+Enter — новая строка)"
+        ></textarea>
+        <button type="submit" id="askBtn" class="btn-primary send-btn">
+          <span>Отправить</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <script>
+    let allDocs = [];
+    let chatHistory = [];
+    let activeOperation = null;
+    let documentsReady = false;
+    let suggestedDocName = '';
+
+    const companySelect = document.getElementById('companySelect');
+    const docSelect = document.getElementById('docSelect');
+    const docListEl = document.getElementById('docList');
+    const scopeCounter = document.getElementById('scopeCounter');
+    const chatBox = document.getElementById('chatBox');
+    const chatInner = document.getElementById('chatInner');
+    const questionInput = document.getElementById('questionInput');
+    const fileInput = document.getElementById('fileInput');
+    const fileNameDisplay = document.getElementById('fileNameDisplay');
+    const fileDrop = document.getElementById('fileDrop');
+
+    const SAMPLE_QUESTIONS = [
+      'Какие условия возврата средств указаны в документе?',
+      'Какие основные запреты и ограничения действуют для пользователей?',
+      'Что изменилось между версиями правил?'
+    ];
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function pluralRu(n, one, few, many) {
+      const abs = Math.abs(n) % 100;
+      const last = abs % 10;
+      if (abs > 10 && abs < 20) return many;
+      if (last > 1 && last < 5) return few;
+      if (last === 1) return one;
+      return many;
+    }
+
+    function sanitizeAnswerText(text) {
+      if (text == null) return '';
+      let cleaned = String(text);
+      if (!cleaned.trim()) return '';
+
+      let hadThinking = false;
+
+      const pairedRe = /<(?:think|thinking|thought|reasoning)>[\s\S]*?<\/(?:think|thinking|thought|reasoning)>/gi;
+      if (pairedRe.test(cleaned)) {
+        hadThinking = true;
+        cleaned = cleaned.replace(pairedRe, '');
+      }
+
+      const closeRe = /<\/(?:think|thinking|thought|reasoning)>/gi;
+      let match;
+      let lastCloseEnd = -1;
+      while ((match = closeRe.exec(cleaned)) !== null) {
+        lastCloseEnd = match.index + match[0].length;
+      }
+      if (lastCloseEnd !== -1) {
+        hadThinking = true;
+        cleaned = cleaned.slice(lastCloseEnd);
+      }
+
+      const openRe = /<(?:think|thinking|thought|reasoning)>/i;
+      const openMatch = openRe.exec(cleaned);
+      if (openMatch) {
+        hadThinking = true;
+        cleaned = cleaned.slice(0, openMatch.index);
+      }
+
+      const headerRe = /^\s*(?:\*\*|#{1,4}\s*)?(?:Thinking Process|Thought Process|Reasoning Process|Chain of Thought|Internal Reasoning|Thinking|Reasoning)\s*:?\*{0,2}\s*(?:\r?\n|$)/i;
+      const headerMatch = headerRe.exec(cleaned);
+      if (headerMatch) {
+        hadThinking = true;
+        const body = cleaned.slice(headerMatch[0].length);
+        const delimRe = /(?:^|\r?\n)\s*(?:\*\*|#{1,4}\s*)?(?:Final Answer|Final Response|Answer|Response|Итоговый ответ|Ответ)\s*:?\*{0,2}\s*(?:\r?\n|\s+)/gi;
+        let lastDelimEnd = -1;
+        while ((match = delimRe.exec(body)) !== null) {
+          lastDelimEnd = match.index + match[0].length;
+        }
+        if (lastDelimEnd !== -1) {
+          cleaned = body.slice(lastDelimEnd);
+        } else {
+          const metaRe = /^\s*(?:(?:\d+\.|[-*•])\s*(?:\*\*)?(?:Analyze|Understand|Identify|Check|Review|Examine|Evaluate|Draft|Formulate|Synthesize|Verify|Note|Constraint|Rule|Question|Context|Evidence|Step|Input|Goal|Task|Plan|Language|Citation|Tone|Output)\b|(?:Let me|Let's|The user|User is asking|User asks|Based on the|According to the instructions|I need to|I should|I will|Wait,|First,|Next,|Now,|Okay,|Looking at|Reviewing|Checking)\b)/i;
+          const paragraphs = body.split(/\r?\n\s*\r?\n/).map(p => p.trim()).filter(Boolean);
+          let idx = 0;
+          while (idx < paragraphs.length && metaRe.test(paragraphs[idx])) {
+            idx++;
+          }
+          cleaned = paragraphs.slice(idx).join('\n\n');
+        }
+      }
+
+      if (hadThinking) {
+        cleaned = cleaned.replace(/^\s*---+\s*/, '');
+        cleaned = cleaned.replace(
+          /^\s*(?:\*\*|#{1,4}\s*)?(?:Final Answer|Final Response|Answer|Итоговый ответ|Ответ)\s*:\*{0,2}\s*/i,
+          ''
+        );
+      }
+
+      cleaned = cleaned.trim();
+      if (hadThinking && !cleaned) {
+        return 'Не удалось сформировать итоговый ответ. Пожалуйста, уточните вопрос или повторите запрос.';
+      }
+      return cleaned;
+    }
+
+    function formatInlineMarkdown(escapedLine) {
+      let s = escapedLine;
+      s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:!?)]|$)/g, '$1<em>$2</em>');
+      s = s.replace(/\[(\d+)\]/g, '<button type="button" class="cite-pill" data-cite="$1" title="Перейти к источнику [$1]">[$1]</button>');
+      return s;
+    }
+
+    function renderAnswerMarkdown(rawText) {
+      const escaped = escapeHtml(rawText);
+      const lines = escaped.split(/\r?\n/);
+      const blocks = [];
+      let i = 0;
+
+      while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+          i++;
+          continue;
+        }
+
+        // Headings
+        const hMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+        if (hMatch) {
+          const tag = hMatch[1].length <= 2 ? 'h3' : 'h4';
+          blocks.push(`<${tag}>${formatInlineMarkdown(hMatch[2])}</${tag}>`);
+          i++;
+          continue;
+        }
+
+        // Blockquotes
+        if (trimmed.startsWith('&gt; ')) {
+          const qLines = [];
+          while (i < lines.length && lines[i].trim().startsWith('&gt;')) {
+            qLines.push(formatInlineMarkdown(lines[i].trim().replace(/^&gt;\s?/, '')));
+            i++;
+          }
+          blocks.push(`<blockquote>${qLines.join('<br>')}</blockquote>`);
+          continue;
+        }
+
+        // Unordered list
+        if (/^[-*•]\s+/.test(trimmed)) {
+          const items = [];
+          while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+            items.push(`<li>${formatInlineMarkdown(lines[i].trim().replace(/^[-*•]\s+/, ''))}</li>`);
+            i++;
+          }
+          blocks.push(`<ul>${items.join('')}</ul>`);
+          continue;
+        }
+
+        // Ordered list
+        if (/^\d+[.)]\s+/.test(trimmed)) {
+          const items = [];
+          while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+            items.push(`<li>${formatInlineMarkdown(lines[i].trim().replace(/^\d+[.)]\s+/, ''))}</li>`);
+            i++;
+          }
+          blocks.push(`<ol>${items.join('')}</ol>`);
+          continue;
+        }
+
+        // Paragraph
+        const pLines = [];
+        while (
+          i < lines.length &&
+          lines[i].trim() &&
+          !/^(#{1,4})\s+/.test(lines[i].trim()) &&
+          !lines[i].trim().startsWith('&gt; ') &&
+          !/^[-*•]\s+/.test(lines[i].trim()) &&
+          !/^\d+[.)]\s+/.test(lines[i].trim())
+        ) {
+          pLines.push(formatInlineMarkdown(lines[i].trim()));
+          i++;
+        }
+        blocks.push(`<p>${pLines.join('<br>')}</p>`);
+      }
+
+      return blocks.join('') || `<p>${formatInlineMarkdown(escaped)}</p>`;
+    }
+
+    function renderWelcomeCard(clearedNotice = false) {
+      chatInner.innerHTML = '';
+      if (clearedNotice) {
+        const note = document.createElement('div');
+        note.className = 'notice-toast';
+        note.textContent = 'История чата очищена';
+        chatInner.appendChild(note);
+      }
+
+      const card = document.createElement('div');
+      card.className = 'welcome-card';
+      card.innerHTML = `
+        <div class="welcome-badge">Правовой комплаенс · Проверка по документам</div>
+        <h2>Анализ пользовательских соглашений и политик</h2>
+        <p>
+          Загрузите официальный документ компании на панели слева (или нажмите «+ Демо-база» для примера),
+          выберите компанию и версию документа сверху и задайте вопрос. Каждый ответ формируется строго по тексту
+          документов со ссылками на конкретные пункты.
+        </p>
+        <div class="sample-label">Примеры вопросов</div>
+        <div class="sample-chips">
+          ${SAMPLE_QUESTIONS.map(q => `<button type="button" class="sample-chip">${escapeHtml(q)}</button>`).join('')}
+        </div>
+      `;
+
+      card.querySelectorAll('.sample-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          questionInput.value = btn.textContent;
+          autoResizeTextarea();
+          questionInput.focus();
+        });
+      });
+
+      chatInner.appendChild(card);
+    }
+
+    function setOperation(operation) {
+      activeOperation = operation;
+      const busy = operation !== null;
+      document.getElementById('askBtn').disabled = busy || !documentsReady;
+      document.getElementById('uploadBtn').disabled = busy;
+      document.getElementById('seedBtn').disabled = busy;
+      document.getElementById('clearChatBtn').disabled = busy;
+      companySelect.disabled = busy || !documentsReady;
+      docSelect.disabled = busy || !documentsReady;
+      for (const id of ['fileInput', 'companyInput', 'docNameInput', 'versionInput', 'latestCheck']) {
+        document.getElementById(id).disabled = busy;
+      }
+      docListEl.querySelectorAll('.del-btn').forEach(button => { button.disabled = busy; });
+    }
+
+    function formatHttpError(status, rawText) {
+      const text = String(rawText || '').trim();
+      const low = text.toLowerCase();
+      if (low.includes('<!doctype') || low.includes('<html')) {
+        if (status === 524 || status === 504 || low.includes('524') || low.includes('timeout')) {
+          return 'Превышено время ожидания ответа от сервера. Попробуйте повторить запрос.';
+        }
+        if (status === 502 || status === 503) {
+          return 'Сервер временно недоступен. Попробуйте ещё раз через несколько секунд.';
+        }
+        return `Ошибка сервера (HTTP ${status}). Попробуйте повторить запрос.`;
+      }
+      return text || `Ошибка сервера (HTTP ${status})`;
+    }
+
+    async function fetchJson(url, opts = {}, timeoutMs = 20000) {
+      const signal = AbortSignal.timeout(timeoutMs);
+      try {
+        const response = await fetch(url, { ...opts, signal });
+        const raw = await response.text();
+        let data;
+        try {
+          data = raw ? JSON.parse(raw) : {};
+        } catch (_) {
+          if (response.ok) throw new Error('Сервер вернул некорректный ответ.');
+        }
+        if (!response.ok) {
+          const error = new Error(formatHttpError(response.status, data?.detail || raw));
+          error.status = response.status;
+          throw error;
+        }
+        return data;
+      } catch (error) {
+        if (signal.aborted) {
+          const timeout = new Error('Сервер не ответил вовремя.');
+          timeout.retryable = true;
+          throw timeout;
+        }
+        if (error instanceof TypeError) {
+          const network = new Error('Не удалось связаться с сервером.');
+          network.retryable = true;
+          throw network;
+        }
+        throw error;
+      }
+    }
+
+    function formatBackendName(backend) {
+      const raw = String(backend || '').toLowerCase();
+      if (raw.includes('openai_compatible')) return 'OpenAI-совместимый сервер';
+      if (raw.includes('ollama')) return 'Ollama';
+      if (raw.includes('huggingface')) return 'Локально (HuggingFace)';
+      return backend || 'Локальный движок';
+    }
+
+    async function loadConfig() {
+      const badge = document.getElementById('modelBadge');
+      try {
+        const cfg = await fetchJson('/api/config');
+        badge.innerHTML = `
+          <div class="status-line">
+            <span class="status-dot"></span>
+            <span>Сервер подключён</span>
+          </div>
+          <div class="sys-detail" title="${escapeHtml(cfg.backend)}">Движок: ${escapeHtml(formatBackendName(cfg.backend))}</div>
+          <div class="sys-detail" title="${escapeHtml(cfg.llm_model)}">Модель: ${escapeHtml(cfg.llm_model)}</div>
+          <div class="sys-detail" title="${escapeHtml(cfg.embed_model)}">Поиск: ${escapeHtml(cfg.embed_model)}</div>
+        `;
+      } catch (_) {
+        badge.innerHTML = `
+          <div class="status-line">
+            <span>Не удалось подключиться к серверу</span>
+          </div>
+        `;
+      }
+    }
+
+    function updateScopeCounter() {
+      const comp = companySelect.value;
+      const docId = docSelect.value;
+      let count = allDocs.length;
+      if (docId) {
+        count = allDocs.some(d => d.doc_id === docId) ? 1 : 0;
+      } else if (comp) {
+        count = allDocs.filter(d => d.company === comp).length;
+      }
+      const word = pluralRu(count, 'документ', 'документа', 'документов');
+      scopeCounter.textContent = `В поиске: ${count} ${word}`;
+    }
+
+    async function refreshDocuments(selectCompany = null, selectDocId = null) {
+      const data = await fetchJson('/api/documents');
+      allDocs = data.documents || [];
+      documentsReady = true;
+
+      const prevCompany = selectCompany !== null ? selectCompany : companySelect.value;
+      const prevDoc = selectDocId !== null ? selectDocId : docSelect.value;
+
+      companySelect.innerHTML = '<option value="">Все компании</option>';
+      (data.companies || []).forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        companySelect.appendChild(opt);
+      });
+      if ([...companySelect.options].some(o => o.value === prevCompany)) {
+        companySelect.value = prevCompany;
+      }
+
+      renderDocDropdown(prevDoc);
+      renderDocSidebar();
+      updateScopeCounter();
+    }
+
+    async function syncDocuments(company = null, docId = null) {
+      try {
+        await refreshDocuments(company, docId);
+        return true;
+      } catch (_) {
+        documentsReady = false;
+        scopeCounter.textContent = 'Не удалось обновить список. Обновите страницу.';
+        return false;
+      }
+    }
+
+    function renderDocDropdown(selectedDocId = '') {
+      const comp = companySelect.value;
+      docSelect.innerHTML = '<option value="">Все документы и версии</option>';
+      allDocs
+        .filter(d => !comp || d.company === comp)
+        .forEach(d => {
+          const opt = document.createElement('option');
+          opt.value = d.doc_id;
+          const verTag = d.is_latest ? ', актуальная' : ', архив';
+          opt.textContent = `${d.company} — ${d.document} (${d.version}${verTag})`;
+          docSelect.appendChild(opt);
+        });
+      if ([...docSelect.options].some(o => o.value === selectedDocId)) {
+        docSelect.value = selectedDocId;
+      }
+    }
+
+    function renderDocSidebar() {
+      if (!allDocs.length) {
+        docListEl.innerHTML = '<div class="doc-empty">Документы ещё не загружены.<br>Добавьте файл выше или нажмите «+ Демо-база».</div>';
+        return;
+      }
+      docListEl.innerHTML = '';
+      allDocs.forEach(d => {
+        const item = document.createElement('div');
+        item.className = 'doc-item' + (docSelect.value === d.doc_id ? ' active' : '');
+        const chunksWord = pluralRu(d.num_chunks || 0, 'фрагмент', 'фрагмента', 'фрагментов');
+        item.innerHTML = `
+          <div style="min-width:0; flex:1;">
+            <div class="doc-title">
+              <span class="doc-company">${escapeHtml(d.company)}</span> · ${escapeHtml(d.document)}
+            </div>
+            <div class="doc-meta">
+              <span class="pill ${d.is_latest ? 'latest' : 'old'}">${d.is_latest ? 'Актуальная' : 'Архив'}</span>
+              <span>${escapeHtml(d.version)}</span>
+              <span>· ${d.num_chunks || 0} ${chunksWord}</span>
+              <span>· <a href="/api/document-json?doc_id=${encodeURIComponent(d.doc_id)}" target="_blank" class="json-link" title="Открыть структурированный JSON документа" onclick="event.stopPropagation()">JSON</a></span>
+            </div>
+          </div>
+          <button type="button" class="del-btn" title="Удалить документ" aria-label="Удалить документ">&times;</button>
+        `;
+        item.addEventListener('click', (ev) => {
+          if (activeOperation || ev.target.closest('.del-btn') || ev.target.closest('.json-link')) return;
+          companySelect.value = d.company;
+          renderDocDropdown(d.doc_id);
+          renderDocSidebar();
+          updateScopeCounter();
+        });
+        item.querySelector('.del-btn').addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          if (activeOperation) return;
+          setOperation('delete');
+          try {
+            await fetchJson('/api/documents/' + encodeURIComponent(d.doc_id), { method: 'DELETE' });
+            await syncDocuments();
+          } catch (err) {
+            alert('Не удалось удалить документ: ' + err.message);
+          } finally {
+            setOperation(null);
+          }
+        });
+        docListEl.appendChild(item);
+      });
+    }
+
+    companySelect.addEventListener('change', () => {
+      renderDocDropdown('');
+      renderDocSidebar();
+      updateScopeCounter();
+    });
+
+    docSelect.addEventListener('change', () => {
+      renderDocSidebar();
+      updateScopeCounter();
+    });
+
+    function handleFileSelected(file) {
+      const docInput = document.getElementById('docNameInput');
+      const nextName = file ? file.name.replace(/\.[^.]+$/, '') : '';
+      if (!docInput.value.trim() || docInput.value === suggestedDocName) {
+        docInput.value = nextName;
+      }
+      suggestedDocName = nextName;
+      fileNameDisplay.textContent = file ? file.name : 'Выберите файл документа';
+    }
+
+    fileInput.addEventListener('change', (e) => {
+      handleFileSelected(e.target.files[0]);
+      const status = document.getElementById('uploadStatus');
+      status.className = 'upload-status';
+      status.textContent = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(evName => {
+      fileDrop.addEventListener(evName, (e) => {
+        e.preventDefault();
+        fileDrop.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evName => {
+      fileDrop.addEventListener(evName, () => {
+        fileDrop.classList.remove('dragover');
+      });
+    });
+
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      if (!file || activeOperation) return;
+
+      const status = document.getElementById('uploadStatus');
+      const nameInput = document.getElementById('docNameInput');
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('company', document.getElementById('companyInput').value);
+      fd.append('doc_name', nameInput.value);
+      fd.append('version', document.getElementById('versionInput').value);
+      fd.append('is_latest', document.getElementById('latestCheck').checked ? 'true' : 'false');
+
+      setOperation('upload');
+      status.className = 'upload-status';
+      status.textContent = `Загружаем и индексируем «${file.name}»…`;
+      try {
+        const res = await fetchJson('/api/upload', { method: 'POST', body: fd }, 5 * 60 * 1000);
+        const n = res.added_chunks || 0;
+        const word = pluralRu(n, 'фрагмент', 'фрагмента', 'фрагментов');
+        status.textContent = 'Документ проиндексирован. Обновляем список…';
+        const updated = await syncDocuments(res.company, res.doc_ids?.[0] || '');
+        status.className = 'upload-status ' + (updated ? 'ok' : 'err');
+        status.textContent = updated
+          ? `Проиндексировано: ${n} ${word} (${res.company}).`
+          : 'Документ проиндексирован. Обновите страницу, чтобы увидеть его в списке.';
+        fileInput.value = '';
+        nameInput.value = '';
+        handleFileSelected(null);
+      } catch (err) {
+        status.className = 'upload-status err';
+        if (err.retryable) {
+          documentsReady = false;
+          scopeCounter.textContent = 'Статус загрузки неизвестен. Обновите страницу.';
+          status.textContent = 'Сервер не подтвердил загрузку. Она могла продолжиться. Проверьте список документов после обновления страницы.';
+        } else {
+          status.textContent = 'Не удалось загрузить документ: ' + err.message;
+        }
+      } finally {
+        setOperation(null);
+      }
+    });
+
+    document.getElementById('seedBtn').addEventListener('click', async () => {
+      if (activeOperation) return;
+      const btn = document.getElementById('seedBtn');
+      setOperation('seed');
+      btn.textContent = 'Загрузка демо-базы…';
+      try {
+        await fetchJson('/api/seed-demo', { method: 'POST' }, 5 * 60 * 1000);
+        await syncDocuments();
+      } catch (err) {
+        alert('Не удалось подтвердить загрузку демо-базы: ' + err.message);
+      } finally {
+        btn.textContent = '+ Демо-база';
+        setOperation(null);
+      }
+    });
+
+    document.getElementById('clearChatBtn').addEventListener('click', () => {
+      if (activeOperation) return;
+      chatHistory = [];
+      renderWelcomeCard(true);
+    });
+
+    function scrollToBottom() {
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function appendUserMessage(text) {
+      const div = document.createElement('div');
+      div.className = 'msg user';
+      div.textContent = text;
+      chatInner.appendChild(div);
+      scrollToBottom();
+      return div;
+    }
+
+    function appendPendingMessage() {
+      const div = document.createElement('div');
+      div.className = 'msg bot';
+      div.innerHTML = `
+        <div class="loading-row">
+          <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="loading-text">Анализируем документы и готовим ответ...</span>
+        </div>
+      `;
+      chatInner.appendChild(div);
+      scrollToBottom();
+      return div;
+    }
+
+    function appendErrorMessage(message) {
+      const div = document.createElement('div');
+      div.className = 'msg bot error-msg';
+      div.textContent = 'Ошибка при получении ответа: ' + message;
+      chatInner.appendChild(div);
+      scrollToBottom();
+      return div;
+    }
+
+    function appendBotMessage(rawText, sources = []) {
+      const sanitized = sanitizeAnswerText(rawText);
+      const cleanText = sanitized || 'Не удалось сформировать ответ. Уточните вопрос или попробуйте ещё раз.';
+      const div = document.createElement('div');
+      div.className = 'msg bot';
+
+      const validSources = sanitized && Array.isArray(sources) ? sources : [];
+      let sourcesBlockHtml = '';
+
+      if (validSources.length > 0) {
+        const srcWord = pluralRu(validSources.length, 'источник', 'источника', 'источников');
+        const cardsHtml = validSources.map((s, idx) => {
+          const num = idx + 1;
+          const clausePart = s.clause ? ` · Пункт ${escapeHtml(s.clause)}` : '';
+          const pagePart = s.page && s.page > 0 ? ` · стр. ${s.page}` : '';
+          const versionPart = s.version ? ` (${escapeHtml(s.version)})` : '';
+          return `
+            <div class="source-card" data-source-index="${num}">
+              <div class="source-head">
+                <span class="source-num">[${num}]</span>
+                <span>${escapeHtml(s.company)} — ${escapeHtml(s.document)}${versionPart}${clausePart}${pagePart}</span>
+              </div>
+              <div class="source-body">${escapeHtml(s.text)}</div>
+            </div>
+          `;
+        }).join('');
+
+        sourcesBlockHtml = `
+          <details class="sources-box">
+            <summary>
+              <span class="summary-chevron" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"/>
+                </svg>
+              </span>
+              <span>Использованные источники</span>
+              <span class="sources-count">${validSources.length} ${srcWord}</span>
+            </summary>
+            <div class="sources-list">${cardsHtml}</div>
+          </details>
+        `;
+      }
+
+      div.innerHTML = `
+        <div class="bot-header">
+          <span class="bot-name">
+            <span class="bot-name-dot"></span>
+            Комплаенс-Ассистент
+          </span>
+          <button type="button" class="copy-btn" title="Скопировать ответ">Копировать</button>
+        </div>
+        <div class="answer-body">${renderAnswerMarkdown(cleanText)}</div>
+        ${sourcesBlockHtml}
+      `;
+
+      // Copy button handler
+      const copyBtn = div.querySelector('.copy-btn');
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(cleanText);
+          copyBtn.textContent = 'Скопировано';
+          setTimeout(() => { copyBtn.textContent = 'Копировать'; }, 1500);
+        } catch (_) {
+          copyBtn.textContent = 'Не удалось скопировать';
+          setTimeout(() => { copyBtn.textContent = 'Копировать'; }, 1500);
+        }
+      });
+
+      // Clickable citation pills -> open sources drawer & highlight source card
+      div.querySelectorAll('.cite-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+          const idx = pill.getAttribute('data-cite');
+          const details = div.querySelector('details.sources-box');
+          if (!details) return;
+          details.open = true;
+          const target = details.querySelector(`.source-card[data-source-index="${idx}"]`);
+          if (target) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            target.classList.add('highlight');
+            setTimeout(() => target.classList.remove('highlight'), 1800);
+          }
+        });
+      });
+
+      chatInner.appendChild(div);
+      scrollToBottom();
+      return cleanText;
+    }
+
+    function autoResizeTextarea() {
+      questionInput.style.height = 'auto';
+      questionInput.style.height = Math.min(questionInput.scrollHeight, 150) + 'px';
+    }
+
+    questionInput.addEventListener('input', autoResizeTextarea);
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function pollAskResult(jobId, pendingEl) {
+      const startedAt = Date.now();
+      const maxWaitMs = 10 * 60 * 1000;
+      let consecutiveErrors = 0;
+      const loadingTextEl = pendingEl.querySelector('.loading-text');
+
+      while (Date.now() - startedAt < maxWaitMs) {
+        await sleep(1500);
+        if (loadingTextEl && Date.now() - startedAt > 15000) {
+          loadingTextEl.textContent = 'Анализируем документы и готовим ответ... Это может занять немного больше времени.';
+        }
+        let response;
+        try {
+          response = await fetchJson('/api/ask-status/' + encodeURIComponent(jobId));
+        } catch (error) {
+          const transient = error.retryable || [502, 503, 504, 524].includes(error.status);
+          if (!transient || ++consecutiveErrors >= 3) throw error;
+          continue;
+        }
+
+        consecutiveErrors = 0;
+        if (response.status === 'done') return response.result;
+        if (response.status === 'error') {
+          throw new Error(response.detail || 'Не удалось получить ответ.');
+        }
+        if (response.status !== 'running') throw new Error('Сервер вернул неизвестный статус запроса.');
+      }
+      throw new Error('Превышено время ожидания ответа. Попробуйте повторить запрос.');
+    }
+
+    async function sendQuestion() {
+      const q = questionInput.value.trim();
+      if (!q || activeOperation || !documentsReady) return;
+      setOperation('answer');
+
+      // Remove welcome card on first message
+      const welcome = chatInner.querySelector('.welcome-card');
+      if (welcome) welcome.remove();
+      const toast = chatInner.querySelector('.notice-toast');
+      if (toast) toast.remove();
+
+      questionInput.value = '';
+      autoResizeTextarea();
+      appendUserMessage(q);
+
+      const pending = appendPendingMessage();
+
+      try {
+        const startRes = await fetchJson('/api/ask-async', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: q,
+            company: companySelect.value || null,
+            doc_id: docSelect.value || null,
+            history: chatHistory,
+          }),
+        });
+        const res = await pollAskResult(startRes.job_id, pending);
+        pending.remove();
+
+        const cleanAnswer = appendBotMessage(res.answer, res.sources || []);
+        chatHistory.push({ role: 'user', content: q });
+        chatHistory.push({ role: 'assistant', content: cleanAnswer });
+      } catch (err) {
+        pending.remove();
+        appendErrorMessage(err.message);
+      } finally {
+        setOperation(null);
+        questionInput.focus();
+      }
+    }
+
+    document.getElementById('askForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      return sendQuestion();
+    });
+
+    questionInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendQuestion();
+      }
+    });
+
+    renderWelcomeCard(false);
+    loadConfig();
+    setOperation('documents');
+    syncDocuments().finally(() => setOperation(null));
+  </script>
+</body>
+</html>
