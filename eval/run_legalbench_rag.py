@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -15,12 +16,13 @@ from compliance_rag.data_agent.embedding import ToSStore
 from compliance_rag.data_agent.file_converter import load_markdown_string
 from compliance_rag.data_agent.metadata import build_fast_metadata
 from compliance_rag.data_agent.schemas import ChunkingConfig, slug
+from compliance_rag.llm import data_directory, embedding_usage, get_embeddings, load_project_env, model_label, provider_error_detail
 from compliance_rag.retriever_agent import RetrieverAgent
 from compliance_rag.retriever_agent.calibrate import _HashEmbeddings
 from eval.metrics import chunk_span_matches_gold, mrr, ndcg_at_k, span_precision_at_k, span_recall_at_k
 
-DEFAULT_OUTPUT_JSON = Path("eval/results/legalbench_privacyqa.json")
-DEFAULT_OUTPUT_MD = Path("eval/results/legalbench_privacyqa.md")
+DEFAULT_OUTPUT_JSON = Path("eval/runs/legalbench_privacyqa.json")
+DEFAULT_OUTPUT_MD = Path("eval/runs/legalbench_privacyqa.md")
 DEFAULT_CACHE_DIR = Path("data/external/legalbench_rag")
 
 PUBLISHED_BASELINES: dict[str, dict[str, float]] = {
@@ -191,19 +193,16 @@ def write_legalbench_markdown(report: dict[str, Any], path: Path) -> None:
 
 
 def main() -> None:
+    load_project_env()
     p = argparse.ArgumentParser(description="Evaluate RetrieverAgent on LegalBench-RAG PrivacyQA")
     p.add_argument("--data-dir", default=None)
-    p.add_argument("--cache-dir", default=str(DEFAULT_CACHE_DIR))
+    p.add_argument("--cache-dir", default=str(data_directory() / "external" / "legalbench_rag"))
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--embeddings", choices=["auto", "hash"], default="auto")
     p.add_argument("--fixture", action="store_true")
     p.add_argument("--output-json", default=str(DEFAULT_OUTPUT_JSON))
     p.add_argument("--output-md", default=str(DEFAULT_OUTPUT_MD))
     args = p.parse_args()
-
-    from dotenv import load_dotenv
-
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
     if args.fixture:
         corpus, queries = make_synthetic_privacyqa_fixture()
@@ -212,8 +211,10 @@ def main() -> None:
     else:
         corpus, queries = download_privacyqa(args.cache_dir)
 
-    emb = _HashEmbeddings() if args.embeddings == "hash" else None
-    report = evaluate_privacyqa(corpus, queries, embeddings=emb, limit=args.limit, is_fixture=args.fixture, embeddings_label="hash_fallback" if emb else "local_qwen3_embedding")
+    emb = _HashEmbeddings() if args.embeddings == "hash" else get_embeddings()
+    start = time.perf_counter()
+    report = evaluate_privacyqa(corpus, queries, embeddings=emb, limit=args.limit, is_fixture=args.fixture, embeddings_label=model_label(emb))
+    report.update({"elapsed_s": round(time.perf_counter() - start, 3), **embedding_usage(emb)})
 
     out_json = Path(args.output_json)
     out_json.parent.mkdir(parents=True, exist_ok=True)
@@ -224,4 +225,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        detail = provider_error_detail(exc)
+        if detail:
+            raise SystemExit(detail) from None
+        raise

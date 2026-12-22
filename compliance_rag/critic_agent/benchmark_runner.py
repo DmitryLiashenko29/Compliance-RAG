@@ -7,7 +7,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from dotenv import load_dotenv
+from compliance_rag.llm import get_agent_llm, load_project_env, model_label, provider_error_detail
 
 from compliance_rag.critic_agent import CriticAgent
 from compliance_rag.data_agent.demo_corpus import build_demo_documents
@@ -113,14 +113,27 @@ def main() -> None:
             print(c["id"], c["question_id"], [hits[k]["heading_path"] for k in c["provided_evidence_ids"]])
         print(f"{corpus}: {len(bench['critic_cases'])} cases resolved. No model calls.")
         return
-    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
-    report = {"corpus": corpus, **run_cases(bench, hits, CriticAgent())}
+    from eval.run_evaluation import _CountingChatModel
+
+    load_project_env()
+    client = get_agent_llm("critic")
+    model = _CountingChatModel(inner=client)
+    report = {"corpus": corpus, "chat_model": model_label(client), **run_cases(bench, hits, CriticAgent(llm=model))}
+    report.update({"llm_calls": model.call_count, "llm_input_tokens": model.input_tokens,
+                   "llm_output_tokens": model.output_tokens})
     print(json.dumps({k: v for k, v in report.items() if k != "cases"}, indent=2))
     for row in report["cases"]:
         print(row["case"], row["decision"], row["version_relation"], row["reason"])
     if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        detail = provider_error_detail(exc)
+        if detail:
+            raise SystemExit(detail) from None
+        raise

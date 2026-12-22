@@ -14,9 +14,8 @@ from langgraph.graph import END, START, StateGraph
 
 from compliance_rag.answer_agent import AnswerAgent
 from compliance_rag.critic_agent import CriticAgent
-from compliance_rag.critic_agent.critic_agent import DecisionType, VersionRelationType
+from compliance_rag.critic_agent.critic_agent import INVALID_CRITIC_RESPONSE, DecisionType, VersionRelationType
 from compliance_rag.data_agent.embedding import ToSStore
-from compliance_rag.llm import get_llm
 from compliance_rag.planner_agent import PlannerAgent
 from compliance_rag.retriever_agent import RetrieverAgent
 
@@ -54,11 +53,10 @@ def build_rag_graph(
     top_k: int = 4,
 ):
     """Compile the LangGraph StateGraph wiring Planner, Retriever, Critic, and Answer."""
-    model = llm or get_llm()
-    planner = PlannerAgent(llm=model)
-    retriever = RetrieverAgent(store=store, llm=model)
-    critic = CriticAgent(llm=model)
-    answerer = AnswerAgent(llm=model)
+    planner = PlannerAgent(llm=llm)
+    retriever = RetrieverAgent(store=store, llm=llm)
+    critic = CriticAgent(llm=llm)
+    answerer = AnswerAgent(llm=llm)
 
     def plan_node(state: RAGState) -> dict[str, Any]:
         steps, mode = planner.plan_with_mode(
@@ -145,6 +143,8 @@ def build_rag_graph(
         }
 
     def answer_node(state: RAGState) -> dict[str, Any]:
+        if state.get("critic_reason") == INVALID_CRITIC_RESPONSE:
+            return {"answer": INVALID_CRITIC_RESPONSE}
         if state.get("critic_decision") == "clarify" and state.get("clarification_question"):
             return {"answer": state["clarification_question"]}
         if state.get("version_relation") == "conflict" and not state.get("confirmed_evidence_ids"):

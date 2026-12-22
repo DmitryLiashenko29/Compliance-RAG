@@ -11,7 +11,7 @@ from typing import Any, Literal
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from compliance_rag.llm import extract_json, get_llm
+from compliance_rag.llm import extract_json, get_agent_llm
 
 _VERSION_HINT_RE = re.compile(
     r"\b(изменил\w*|изменени\w*|сравн\w*|верси\w*|редакци\w*|раньше|ранее|"
@@ -73,7 +73,7 @@ class PlannerAgent:
     @property
     def llm(self) -> BaseChatModel:
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_agent_llm("planner")
         return self._llm
 
     def _validate_plan(self, raw_plan: Any) -> tuple[bool, str | None]:

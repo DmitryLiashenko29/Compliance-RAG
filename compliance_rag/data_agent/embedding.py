@@ -1,17 +1,9 @@
-"""Vector & BM25 indexing layer + high-efficiency hybrid ToSStore (local embeddings only).
-
-Optimizations:
-  - Lazy embedding proxy: loading cached vectors or reusing unchanged chunks never
-    triggers loading the 1.2 GB HuggingFace model until a new text must be embedded.
-  - Incremental vector reuse: chunks with identical `page_content` reuse existing vectors
-    directly in O(1) without re-running neural embedding inference.
-  - Pre-tokenized cached BM25Okapi index per scope: avoids re-tokenizing the corpus
-    on every query (50x-100x faster lexical retrieval).
-  - Direct JSON hand-off consumption via `ingest_json()` / `add_package()`.
-"""
+"""Persistent vector and BM25 indexes for the document corpus."""
 from __future__ import annotations
 
 import json
+import math
+import tempfile
 import re
 import threading
 from pathlib import Path
@@ -24,7 +16,7 @@ from langchain_core.vectorstores import InMemoryVectorStore, VectorStore
 from rank_bm25 import BM25Okapi
 
 from compliance_rag.data_agent.schemas import Chunk, DocumentMetadata, DocumentPackageJSON
-from compliance_rag.llm import get_embeddings
+from compliance_rag.llm import LLMConfigurationError, ModelResponseError, embedding_identity, get_embeddings
 
 
 def _tokenize(text: str) -> list[str]:
@@ -41,7 +33,7 @@ def _doc_lexical_tokens(doc: Document) -> list[str]:
 
 
 class _LazyEmbeddings(Embeddings):
-    """Defers loading the local HuggingFace embedding model until actually needed."""
+    """Defers creation of the configured embedding client."""
 
     def __init__(self, resolver) -> None:
         self._resolver = resolver
@@ -84,7 +76,7 @@ def index_chunks(
     embeddings: Embeddings | None = None,
     store: VectorStore | None = None,
 ) -> VectorStore:
-    """Create or populate a LangChain VectorStore using local embeddings."""
+    """Create or populate a LangChain VectorStore using the configured embeddings."""
     emb = embeddings or get_embeddings()
     vs = store or InMemoryVectorStore(emb)
     docs = to_documents(chunks, doc_meta)
@@ -113,6 +105,7 @@ class ToSStore:
         self._bm25_cache: dict[tuple[str | None, str | None, bool], tuple[list[str], BM25Okapi]] = {}
         self._vectorstore: InMemoryVectorStore | None = None
         self._load_chunks()
+        self._dimensions: int | None = None
 
     @property
     def embeddings(self) -> Embeddings:
@@ -123,24 +116,53 @@ class ToSStore:
     def _ensure_vectorstore(self) -> InMemoryVectorStore:
         if self._vectorstore is not None:
             return self._vectorstore
-        if self.vectors_path.exists() and self.chunks:
-            try:
-                vs = InMemoryVectorStore.load(str(self.vectors_path), self._lazy_embeddings)
-                for cid, doc in self.chunks.items():
-                    if cid in vs.store:
-                        vs.store[cid]["metadata"] = doc.metadata
-                self._vectorstore = vs
-                return vs
-            except Exception:
-                pass
-
         vs = InMemoryVectorStore(embedding=self._lazy_embeddings)
-        if self.chunks:
-            docs = list(self.chunks.values())
-            vs.add_documents(docs, ids=[d.metadata["chunk_id"] for d in docs])
-            vs.dump(str(self.vectors_path))
+        if self.vectors_path.exists() or self.chunks:
+            try:
+                payload = json.loads(self.vectors_path.read_text(encoding="utf-8"))
+                dimensions = payload["embedding"]["dimensions"]
+                vectors = payload["vectors"]
+                compatible = (
+                    payload["schema_version"] == 1
+                    and payload["embedding"] == {**embedding_identity(self.embeddings), "dimensions": dimensions}
+                    and vectors.keys() == self.chunks.keys()
+                    and (not vectors or (type(dimensions) is int and dimensions > 0))
+                    and all(entry["text"] == self.chunks[cid].page_content
+                            and len(entry["vector"]) == dimensions
+                            for cid, entry in vectors.items())
+                )
+                if not compatible:
+                    raise ValueError("Incompatible index")
+            except LLMConfigurationError:
+                raise
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                raise LLMConfigurationError(
+                    "Векторный индекс несовместим с текущей конфигурацией или создан старой версией. "
+                    "Укажи новый COMPLIANCE_DATA_DIR и заново загрузи нужные документы."
+                ) from None
+            self._dimensions = dimensions
+            for cid, entry in vectors.items():
+                entry["metadata"] = self.chunks[cid].metadata
+            vs.store = vectors
         self._vectorstore = vs
         return vs
+
+    @staticmethod
+    def _write_atomic(path: Path, content: str) -> None:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temp:
+            temp_path = Path(temp.name)
+            try:
+                temp.write(content)
+                temp.close()
+                temp_path.replace(path)
+            finally:
+                temp_path.unlink(missing_ok=True)
+
+    def _check_vector(self, vector: list[float], dimensions: int | None) -> None:
+        if not vector or (dimensions is not None and len(vector) != dimensions):
+            raise ModelResponseError("Размерность эмбеддингов изменилась. Проверь модель и COMPLIANCE_DATA_DIR.")
+        if not all(math.isfinite(value) for value in vector):
+            raise ModelResponseError("API эмбеддингов вернул некорректный вектор.")
 
     def _load_chunks(self) -> None:
         if not self.chunks_path.exists():
@@ -155,17 +177,18 @@ class ToSStore:
             self._tokens_by_id[cid] = _doc_lexical_tokens(doc)
 
     def _save_chunks(self) -> None:
-        with self.chunks_path.open("w", encoding="utf-8") as f:
-            for cid, doc in self.chunks.items():
-                f.write(
-                    json.dumps(
-                        {"id": cid, "page_content": doc.page_content, "metadata": doc.metadata},
-                        ensure_ascii=False,
-                    )
-                    + "\n"
-                )
+        chunks = "".join(
+            json.dumps({"id": cid, "page_content": doc.page_content, "metadata": doc.metadata}, ensure_ascii=False) + "\n"
+            for cid, doc in self.chunks.items()
+        )
         if self._vectorstore is not None:
-            self._vectorstore.dump(str(self.vectors_path))
+            payload = {
+                "schema_version": 1,
+                "embedding": {**embedding_identity(self.embeddings), "dimensions": self._dimensions},
+                "vectors": self._vectorstore.store,
+            }
+            self._write_atomic(self.vectors_path, json.dumps(payload, ensure_ascii=False))
+        self._write_atomic(self.chunks_path, chunks)
 
     def add_documents(self, docs: list[Document]) -> dict[str, Any]:
         """Add or update chunks, reusing cached embedding vectors for unchanged text."""
@@ -184,12 +207,16 @@ class ToSStore:
 
             # Prepare new vectors before replacing documents or their latest-version flags.
             fresh_docs = [doc for doc in docs if doc.page_content not in known_vectors]
-            fresh_store = InMemoryVectorStore(embedding=self._lazy_embeddings)
             if fresh_docs:
-                fresh_ids = [doc.metadata["chunk_id"] for doc in fresh_docs]
-                fresh_store.add_documents(fresh_docs, ids=fresh_ids)
-                if fresh_store.store.keys() != set(fresh_ids):
-                    raise ValueError("Embedding response does not cover every new chunk.")
+                fresh_texts = list(dict.fromkeys(doc.page_content for doc in fresh_docs))
+                vectors = self.embeddings.embed_documents(fresh_texts)
+                if len(vectors) != len(fresh_texts):
+                    raise ModelResponseError("API эмбеддингов вернул не все векторы.")
+                dimensions = self._dimensions if self._dimensions is not None else len(vectors[0])
+                for vector in vectors:
+                    self._check_vector(vector, dimensions)
+                self._dimensions = dimensions
+                known_vectors.update(zip(fresh_texts, vectors))
 
             stale_cids = [cid for cid, d in self.chunks.items() if d.metadata["doc_id"] in incoming_doc_ids]
             if stale_cids:
@@ -215,16 +242,12 @@ class ToSStore:
                 cid = d.metadata["chunk_id"]
                 self.chunks[cid] = d
                 self._tokens_by_id[cid] = _doc_lexical_tokens(d)
-                cached_vec = known_vectors.get(d.page_content)
-                if cached_vec is not None:
-                    vs.store[cid] = {
-                        "id": cid,
-                        "vector": cached_vec,
-                        "text": d.page_content,
-                        "metadata": d.metadata,
-                    }
-                else:
-                    vs.store[cid] = fresh_store.store[cid]
+                vs.store[cid] = {
+                    "id": cid,
+                    "vector": known_vectors[d.page_content],
+                    "text": d.page_content,
+                    "metadata": d.metadata,
+                }
 
             self._bm25_cache.clear()
             self._save_chunks()
@@ -263,8 +286,7 @@ class ToSStore:
             cids = [cid for cid, d in self.chunks.items() if d.metadata["doc_id"] == doc_id]
             if not cids:
                 return 0
-            if self._vectorstore is not None:
-                self._vectorstore.delete(ids=cids)
+            self._ensure_vectorstore().delete(ids=cids)
             for cid in cids:
                 self.chunks.pop(cid, None)
                 self._tokens_by_id.pop(cid, None)
@@ -344,8 +366,10 @@ class ToSStore:
             allowed_ids = set(candidate_ids)
             vs = self._ensure_vectorstore()
 
-            dense_pairs = vs.similarity_search_with_score(
-                query,
+            query_vector = self.embeddings.embed_query(query)
+            self._check_vector(query_vector, self._dimensions)
+            dense_pairs = vs.similarity_search_with_score_by_vector(
+                query_vector,
                 k=min(k * 2, len(candidate_ids)),
                 filter=lambda d: d.metadata["chunk_id"] in allowed_ids,
             )

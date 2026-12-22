@@ -26,11 +26,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, Field, field_validator
 try:
     from pymupdf import EmptyFileError, FileDataError
@@ -45,16 +43,20 @@ from compliance_rag.data_agent.embedding import ToSStore
 from compliance_rag.data_agent.file_converter import LOADERS
 from compliance_rag.graph import build_rag_graph
 from compliance_rag.llm import (
-    LLMConfigurationError,
     chat_backend,
     chat_model_name,
     embedding_backend,
     embedding_model_name,
+    data_directory,
+    get_agent_llm,
+    get_embeddings,
+    load_project_env,
+    provider_error_detail,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
-load_dotenv(BASE_DIR / ".env")
-DATA_DIR = Path(os.getenv("COMPLIANCE_DATA_DIR", str(BASE_DIR / "data")))
+load_project_env()
+DATA_DIR = data_directory()
 UPLOADS_DIR = DATA_DIR / "uploads"
 PROCESSED_DIR = DATA_DIR / "processed"
 STATIC_DIR = BASE_DIR / "static"
@@ -311,8 +313,7 @@ def upload_document(
     except HTTPException:
         raise
     except Exception as exc:
-        logging.exception("Error in /api/upload")
-        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
+        raise HTTPException(status_code=500, detail=_format_exception_detail(exc)) from None
 
 
 @app.post("/api/seed-demo")
@@ -325,13 +326,15 @@ def seed_demo() -> dict[str, Any]:
     except HTTPException:
         raise
     except Exception as exc:
-        logging.exception("Error in /api/seed-demo")
-        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
+        raise HTTPException(status_code=500, detail=_format_exception_detail(exc)) from None
 
 
 @app.delete("/api/documents/{doc_id:path}")
 def remove_document(doc_id: str) -> dict[str, Any]:
-    removed = store.delete_document(doc_id)
+    try:
+        removed = store.delete_document(doc_id)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=_format_exception_detail(exc)) from None
     if removed == 0:
         raise HTTPException(status_code=404, detail=f"Документ {doc_id!r} не найден.")
     return {"status": "ok", "removed_chunks": removed}
@@ -353,35 +356,16 @@ def _prune_ask_jobs() -> None:
 
 
 def _format_exception_detail(exc: Exception) -> str:
-    """Convert raw HTML / proxy timeout exceptions into clean Russian messages."""
-    if isinstance(exc, LLMConfigurationError):
-        return str(exc)
-    if isinstance(exc, APITimeoutError):
-        return "API модели не успел ответить. Попробуй повторить запрос."
-    if isinstance(exc, APIConnectionError):
-        return "Не удалось подключиться к API модели. Проверь LLM_BASE_URL и подключение."
-    if isinstance(exc, APIStatusError):
-        hints = {
-            401: "Проверь LLM_API_KEY.",
-            402: "Проверь доступ к модели и баланс провайдера.",
-            403: "Проверь доступ ключа к модели.",
-            404: "Проверь LLM_BASE_URL и LOCAL_LLM_MODEL.",
-            429: "Достигнут лимит запросов. Попробуй позже.",
-        }
-        hint = hints.get(exc.status_code, "Проверь настройки и состояние провайдера.")
-        return f"API модели вернул HTTP {exc.status_code}. {hint}"
-    raw = str(exc or "")
-    low = raw.lower()
-    is_html = "<!doctype html" in low or "<html" in low
-    if "1033" in low or "tunnel_error" in low or "status code: 530" in low:
-        return "Туннель Ollama (Colab) отключён или URL устарел (Error 1033). Скопируйте новый URL из Colab и перезапустите app.py."
-    if is_html and ("524" in low or "504" in low or "timeout" in low):
-        return "Превышено время ожидания ответа от модели (тайм-аут). Попробуйте повторить запрос."
-    if is_html and ("502" in low or "503" in low):
-        return "Сервер модели временно недоступен (ошибка шлюза). Попробуйте через несколько секунд."
-    if is_html:
-        return "Сервер модели вернул некорректный ответ (HTML). Попробуйте повторить запрос."
-    return f"{type(exc).__name__}: {exc}"
+    detail = provider_error_detail(exc)
+    if detail:
+        return detail
+    raw = str(exc).lower()
+    if "<html" in raw or "<!doctype html" in raw:
+        if "524" in raw or "504" in raw or "timeout" in raw:
+            return "Превышено время ожидания ответа модели (тайм-аут)."
+        return "Сервер модели вернул некорректный ответ (HTML)."
+    logging.error("Compliance RAG failed (%s)", type(exc).__name__)
+    return "Не удалось выполнить операцию. Проверь данные и настройки приложения."
 
 
 _CITATION_RE = re.compile(r"\[([0-9]+)\]")
@@ -451,8 +435,7 @@ def ask_question(req: AskRequest) -> dict[str, Any]:
     except HTTPException:
         raise
     except Exception as exc:
-        logging.exception("Error in /api/ask")
-        raise HTTPException(status_code=500, detail=_format_exception_detail(exc)) from exc
+        raise HTTPException(status_code=500, detail=_format_exception_detail(exc)) from None
 
 
 @app.post("/api/ask-async")
@@ -472,7 +455,6 @@ def start_ask_job(req: AskRequest) -> dict[str, Any]:
                     "created_at": time.monotonic(),
                 }
         except Exception as exc:
-            logging.exception("Error in /api/ask-async worker")
             with _ask_jobs_lock:
                 _ask_jobs[job_id] = {
                     "status": "error",
@@ -570,21 +552,32 @@ def main() -> None:
     parser.add_argument("--share", action="store_true", help="Open a public Cloudflare Quick Tunnel URL for team/defense")
     args = parser.parse_args()
 
-    if args.seed_demo:
-        print("[Compliance RAG] Seeding demo Reddit & YouTube ToS corpus (JSON + index)...", flush=True)
-        packages = build_demo_packages(doc_agent)
-        info = store.ingest_json([jp for _, jp in packages])
-        print(f"Seeded demo ToS corpus: {info['added_chunks']} chunks ({info['doc_ids']})", flush=True)
+    try:
+        # Validate remote clients without making any requests.
+        if chat_backend() in {"openrouter", "openai_compatible"}:
+            for role in ("planner", "retriever", "critic", "answer", "document"):
+                get_agent_llm(role)
+        if embedding_backend() in {"openrouter", "openai_compatible"}:
+            get_embeddings()
 
-    if args.ingest_dir:
-        packages = doc_agent.process_directory_to_json(args.ingest_dir)
-        info = store.ingest_json([jp for _, jp in packages])
-        print(f"Indexed folder {args.ingest_dir}: {info['added_chunks']} chunks")
+        if args.seed_demo:
+            print("[Compliance RAG] Seeding demo Reddit & YouTube ToS corpus (JSON + index)...", flush=True)
+            packages = build_demo_packages(doc_agent)
+            info = store.ingest_json([jp for _, jp in packages])
+            print(f"Seeded demo ToS corpus: {info['added_chunks']} chunks ({info['doc_ids']})", flush=True)
 
-    if args.ingest_ota:
-        chunks = ingest_ota_repo(args.ingest_ota, services=args.services)
-        info = store.add_documents(chunks)
-        print(f"Indexed OpenTermsArchive repo: {info['added_chunks']} chunks")
+        if args.ingest_dir:
+            packages = doc_agent.process_directory_to_json(args.ingest_dir)
+            info = store.ingest_json([jp for _, jp in packages])
+            print(f"Indexed folder {args.ingest_dir}: {info['added_chunks']} chunks")
+
+        if args.ingest_ota:
+            chunks = ingest_ota_repo(args.ingest_ota, services=args.services)
+            info = store.add_documents(chunks)
+            print(f"Indexed OpenTermsArchive repo: {info['added_chunks']} chunks")
+
+    except Exception as exc:
+        parser.exit(1, f"{_format_exception_detail(exc)}\n")
 
     if args.share:
         _start_cloudflare_tunnel(args.port)
@@ -592,7 +585,6 @@ def main() -> None:
     import uvicorn
 
     print(f"\nStarting Compliance ToS RAG on http://{args.host}:{args.port}", flush=True)
-    print("Tip (Google Colab): from google.colab import output; output.serve_kernel_port_as_window(8000)")
     uvicorn.run(app, host=args.host, port=args.port)
 
 

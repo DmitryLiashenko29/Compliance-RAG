@@ -3,11 +3,16 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import os
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from dotenv import load_dotenv
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAIError
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 
@@ -54,104 +59,210 @@ def extract_json(raw: str) -> dict[str, Any] | None:
 
 
 class LLMConfigurationError(ValueError):
-    """Missing or invalid chat API settings."""
+    """Missing or invalid model settings."""
+
+
+class ModelResponseError(ValueError):
+    """The model service returned an unusable response."""
+
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+DEFAULT_CHAT_MODEL = "google/gemma-4-31b-it:free"
+DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-1b:free"
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+_REMOTE_BACKENDS = {"openrouter", "openai_compatible"}
+
+
+def load_project_env() -> None:
+    load_dotenv(PROJECT_DIR / ".env")
+
+
+def data_directory() -> Path:
+    configured = os.getenv("COMPLIANCE_DATA_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    if embedding_backend() in _REMOTE_BACKENDS:
+        return Path.home() / ".compliance-rag" / "data"
+    return PROJECT_DIR / "data"
 
 
 def chat_backend() -> str:
-    return os.getenv("LOCAL_LLM_BACKEND", "huggingface").strip().lower()
+    return os.getenv("LOCAL_LLM_BACKEND", "").strip().lower() or "openrouter"
 
 
-def chat_model_name(backend: str) -> str:
-    default = {
-        "ollama": "qwen3:4b",
-        "huggingface": "Qwen/Qwen3-4B",
-        "openai_compatible": "Qwen/Qwen3-4B",
-    }.get(backend, "")
+def chat_model_name(backend: str, agent: str | None = None) -> str:
+    if agent and backend in _REMOTE_BACKENDS:
+        override = os.getenv(f"{agent.upper()}_LLM_MODEL", "").strip()
+        if override:
+            return override
+    if backend == "openrouter":
+        return os.getenv("LLM_MODEL", "").strip() or DEFAULT_CHAT_MODEL
+    default = {"ollama": "qwen3:4b", "huggingface": "Qwen/Qwen3-4B"}.get(backend, "")
     return os.getenv("LOCAL_LLM_MODEL", "").strip() or default
 
 
 def embedding_backend() -> str:
-    explicit = os.getenv("LOCAL_EMBED_BACKEND", "").strip().lower()
-    if explicit:
-        return explicit
-    if chat_backend() == "ollama" or os.getenv("OLLAMA_BASE_URL", "").strip():
-        return "ollama"
-    return "huggingface"
+    return os.getenv("LOCAL_EMBED_BACKEND", "").strip().lower() or chat_backend()
 
 
 def embedding_model_name(backend: str) -> str:
-    default = "qwen3-embedding:0.6b" if backend == "ollama" else "Qwen/Qwen3-Embedding-0.6B"
+    if backend == "openrouter":
+        return os.getenv("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODEL
+    default = {
+        "ollama": "qwen3-embedding:0.6b", "huggingface": "Qwen/Qwen3-Embedding-0.6B"
+    }.get(backend, "")
     return os.getenv("LOCAL_EMBED_MODEL", "").strip() or default
 
 
-@functools.lru_cache(maxsize=2)
+def _base_url(value: str, setting: str) -> str:
+    try:
+        url = urlsplit(value)
+        valid = (
+            url.scheme in {"http", "https"} and bool(url.hostname)
+            and url.username is None and not url.query and not url.fragment
+            and not url.path.rstrip("/").endswith(("/chat/completions", "/embeddings"))
+        )
+        _ = url.port
+    except ValueError:
+        valid = False
+    if not valid:
+        raise LLMConfigurationError(f"Укажи базовый адрес API в {setting}, включая /v1.")
+    return value
+
+
+def _remote_settings(backend: str, *, embeddings: bool = False) -> tuple[str, str]:
+    if backend == "openrouter":
+        base_url = os.getenv("OPENROUTER_BASE_URL", OPENROUTER_URL).strip().rstrip("/")
+        if base_url != OPENROUTER_URL:
+            raise LLMConfigurationError(f"Укажи {OPENROUTER_URL} в OPENROUTER_BASE_URL.")
+        key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        if not key:
+            raise LLMConfigurationError("Укажи OPENROUTER_API_KEY в .env.")
+        return base_url, key
+
+    chat_url = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1").strip().rstrip("/")
+    embed_url = os.getenv("EMBED_BASE_URL", "").strip().rstrip("/") if embeddings else ""
+    url = _base_url(embed_url or chat_url, "EMBED_BASE_URL" if embed_url else "LLM_BASE_URL")
+    key = os.getenv("EMBED_API_KEY", "").strip() if embeddings else ""
+    if not key and url == chat_url:
+        key = os.getenv("LLM_API_KEY", "").strip()
+    host = urlsplit(url).hostname or ""
+    if url.startswith("https://openrouter.ai/") and not key:
+        key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not key and (host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".trycloudflare.com")):
+        key = "local"
+    if not key:
+        name = "EMBED_API_KEY" if embeddings and url != chat_url else "LLM_API_KEY"
+        raise LLMConfigurationError(f"Укажи {name} в .env.")
+    return url, key
+
+
+def _number(name: str, default: int | float, low: int | float, high: int | float) -> int | float:
+    try:
+        value = type(default)(os.getenv(name, str(default)))
+        if math.isfinite(value) and low <= value <= high:
+            return value
+    except (ValueError, OverflowError):
+        pass
+    raise LLMConfigurationError(f"Укажи число от {low} до {high} в {name}.")
+
+
+def provider_error_detail(exc: Exception) -> str | None:
+    """Safe diagnostics shared by HTTP endpoints and evaluation CLIs."""
+    if isinstance(exc, (LLMConfigurationError, ModelResponseError)):
+        return str(exc)
+    if isinstance(exc, APITimeoutError):
+        return "API модели не успел ответить. Попробуй позже."
+    if isinstance(exc, APIConnectionError):
+        return "Не удалось подключиться к API модели. Проверь доступность сервиса."
+    if isinstance(exc, APIStatusError):
+        hint = {
+            401: "Проверь ключ API.",
+            402: "Проверь баланс и выбранную модель.",
+            403: "Проверь права ключа и настройки провайдера.",
+            404: "Проверь адрес API и идентификатор модели.",
+            429: "Достигнут лимит запросов или модель перегружена. Попробуй позже.",
+        }.get(exc.status_code, "Проверь доступность провайдера.")
+        return f"API модели вернул HTTP {exc.status_code}. {hint}"
+    if isinstance(exc, OpenAIError):
+        return "API модели вернул некорректный ответ. Проверь доступность модели."
+    return None
+
+
+class _APIChatModel(ChatOpenAI):
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        try:
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        except json.JSONDecodeError:
+            raise ModelResponseError("API чата вернул некорректный JSON.") from None
+
+    def _create_chat_result(self, response, generation_info=None):
+        try:
+            result = super()._create_chat_result(response, generation_info)
+        except (ValueError, AttributeError, KeyError, TypeError):
+            raise ModelResponseError("API чата вернул некорректный ответ.") from None
+        if not result.generations or not any(
+            strip_thinking(str(g.message.text)) for g in result.generations
+        ):
+            raise ModelResponseError("API чата вернул пустой ответ. Попробуй ещё раз.")
+        return result
+
+
+class _APIEmbeddings(OpenAIEmbeddings):
+    request_count: int = 0
+    input_tokens: int | None = None
+
+    def embed_documents(self, texts: list[str], chunk_size: int | None = None, **kwargs: Any) -> list[list[float]]:
+        if not texts:
+            return []
+        limit = chunk_size or self.chunk_size
+        params = {**self._invocation_params, **kwargs}
+        vectors = []
+        for offset in range(0, len(texts), limit):
+            batch = texts[offset : offset + limit]
+            self.request_count += 1
+            try:
+                response = self.client.create(input=batch, **params)
+                result = response if isinstance(response, dict) else response.model_dump()
+                rows = sorted(result["data"], key=lambda row: row["index"])
+                if [row["index"] for row in rows] != list(range(len(batch))):
+                    raise ValueError("Missing or repeated embedding index")
+                vectors.extend(row["embedding"] for row in rows)
+                usage = result.get("usage") or {}
+                tokens = usage.get("prompt_tokens", usage.get("total_tokens"))
+                if tokens is not None:
+                    self.input_tokens = (self.input_tokens or 0) + tokens
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+                raise ModelResponseError("API эмбеддингов вернул некорректный ответ.") from None
+        return vectors
+
+
+@functools.lru_cache(maxsize=8)
 def get_llm(
     model_name: str | None = None,
     backend: str | None = None,
     max_new_tokens: int | None = None,
 ) -> BaseChatModel:
-    """Load the shared chat client once for all graph nodes.
-
-    Env vars:
-      LOCAL_LLM_BACKEND: "huggingface" (default, works out-of-the-box on Google Colab GPU/CPU)
-                         | "ollama" | "openai_compatible" (vLLM/SGLang on Colab or cloud APIs)
-      LOCAL_LLM_MODEL:   Model id (e.g. "Qwen/Qwen3-4B", "qwen3:4b", "openai/gpt-4.1-mini")
-      LLM_BASE_URL:      OpenAI-compatible base URL (default "http://127.0.0.1:8000/v1")
-      LLM_API_KEY:       API key (defaults to "local" for localhost/trycloudflare servers)
-      LLM_MAX_TOKENS:    Max output tokens (default 4096 for ollama, 2048 for openai_compatible, 768 for huggingface)
-      OLLAMA_THINK:      Enable Qwen3 thinking/reasoning on Ollama ("true" by default; set "0"/"false"/"no" to disable)
-      OLLAMA_NUM_CTX:    Context window for Qwen3 on Ollama (default 8192)
-    """
+    """Create the configured client. Local implementations are imported on demand."""
     backend = (backend or chat_backend()).strip().lower()
     chosen = model_name or chat_model_name(backend)
-    if max_new_tokens is None:
-        env_max = os.getenv("LLM_MAX_TOKENS", "").strip()
-        if env_max.isdigit() and int(env_max) > 0:
-            max_new_tokens = int(env_max)
-        elif backend == "ollama":
-            max_new_tokens = 4096
-        elif backend == "openai_compatible":
-            max_new_tokens = 2048
-        else:
-            max_new_tokens = 768
 
-    if backend == "openai_compatible":
-        from langchain_openai import ChatOpenAI
-
-        base_url = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1").strip().rstrip("/")
-        try:
-            url = urlsplit(base_url)
-            valid_url = (
-                url.scheme in {"http", "https"} and bool(url.hostname)
-                and url.username is None and not url.query and not url.fragment
-                and not url.path.rstrip("/").endswith("/chat/completions")
-            )
-        except ValueError:
-            url = None
-            valid_url = False
-        if not valid_url or url is None:
-            raise LLMConfigurationError("Укажи базовый адрес API в LLM_BASE_URL, например https://провайдер/v1.")
-
-        host = (url.hostname or "").lower()
-        is_local_or_tunnel = host in {"127.0.0.1", "localhost", "::1"} or host.endswith(".trycloudflare.com")
-        api_key = os.getenv("LLM_API_KEY", "").strip() or ("local" if is_local_or_tunnel else "")
-        missing = [
-            name for name, value in (
-                ("LOCAL_LLM_MODEL", chosen),
-                ("LLM_API_KEY", api_key),
-            ) if not value
-        ]
-        if missing:
-            raise LLMConfigurationError("Заполни настройки API в .env — " + ", ".join(missing) + ".")
-        return ChatOpenAI(
+    if backend in _REMOTE_BACKENDS:
+        base_url, api_key = _remote_settings(backend)
+        if not chosen:
+            raise LLMConfigurationError("Укажи LOCAL_LLM_MODEL в .env.")
+        return _APIChatModel(
             model=chosen,
             base_url=base_url,
             api_key=api_key,
-            temperature=0,
-            max_tokens=max_new_tokens,
-            timeout=120,
-            max_retries=2,
+            temperature=_number("LLM_TEMPERATURE", 0.0, 0, 2),
+            max_tokens=max_new_tokens or _number("LLM_MAX_TOKENS", 2048, 1, 200000),
+            timeout=_number("LLM_TIMEOUT", 120.0, 1, 600),
+            max_retries=_number("LLM_MAX_RETRIES", 2, 0, 3),
         )
+
+    if max_new_tokens is None:
+        max_new_tokens = _number("LLM_MAX_TOKENS", 4096 if backend == "ollama" else 768, 1, 200000)
 
     if backend == "ollama":
         from langchain_ollama import ChatOllama
@@ -180,9 +291,7 @@ def get_llm(
         )
 
     if backend != "huggingface":
-        raise ValueError(
-            f"Unsupported LOCAL_LLM_BACKEND={backend!r}. Use 'huggingface', 'ollama', or 'openai_compatible'."
-        )
+        raise LLMConfigurationError("Неизвестный LOCAL_LLM_BACKEND. Используй openrouter, openai_compatible, ollama или huggingface.")
 
     import torch
     from langchain_huggingface import ChatHuggingFace, HuggingFacePipeline
@@ -225,27 +334,31 @@ def get_llm(
     return ChatHuggingFace(llm=hf_llm, tokenizer=tokenizer)
 
 
-@functools.lru_cache(maxsize=2)
+def get_agent_llm(agent: str) -> BaseChatModel:
+    return get_llm(model_name=chat_model_name(chat_backend(), agent))
+
+
+@functools.lru_cache(maxsize=4)
 def get_embeddings(
     model_name: str | None = None,
     backend: str | None = None,
 ) -> Embeddings:
-    """Load embeddings, keeping local Qwen as the default in API chat mode."""
+    """Load embeddings for the configured backend."""
     backend = (backend or embedding_backend()).strip().lower()
     chosen = model_name or embedding_model_name(backend)
 
-    if backend == "openai_compatible":
-        from langchain_openai import OpenAIEmbeddings
-
-        base_url = os.getenv("EMBED_BASE_URL", os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1")).rstrip("/")
-        api_key = os.getenv("EMBED_API_KEY", os.getenv("LLM_API_KEY", "local"))
-        return OpenAIEmbeddings(
+    if backend in _REMOTE_BACKENDS:
+        base_url, api_key = _remote_settings(backend, embeddings=True)
+        if not chosen:
+            raise LLMConfigurationError("Укажи LOCAL_EMBED_MODEL в .env.")
+        return _APIEmbeddings(
             model=chosen,
             base_url=base_url,
             api_key=api_key,
             check_embedding_ctx_length=False,
-            request_timeout=60,
-            max_retries=2,
+            chunk_size=16,
+            request_timeout=_number("LLM_TIMEOUT", 120.0, 1, 600),
+            max_retries=_number("LLM_MAX_RETRIES", 2, 0, 3),
         )
 
     if backend == "ollama":
@@ -253,6 +366,9 @@ def get_embeddings(
 
         base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
         return OllamaEmbeddings(model=chosen, base_url=base_url)
+
+    if backend != "huggingface":
+        raise LLMConfigurationError("Неизвестный LOCAL_EMBED_BACKEND. Используй openrouter, openai_compatible, ollama или huggingface.")
 
     import torch
     from langchain_huggingface import HuggingFaceEmbeddings
@@ -270,3 +386,23 @@ def get_embeddings(
         encode_kwargs={"normalize_embeddings": True},
         query_encode_kwargs=query_kwargs,
     )
+
+
+def model_label(client: object) -> str:
+    return str(getattr(client, "model_name", None) or getattr(client, "model", None) or type(client).__name__)
+
+
+def embedding_identity(client: Embeddings) -> dict[str, str]:
+    endpoint = getattr(client, "openai_api_base", None) or getattr(client, "base_url", None)
+    if endpoint == OPENROUTER_URL:
+        provider = "openrouter"
+    else:
+        provider = type(client).__module__.split(".")[0]
+    return {"provider": provider, "model": model_label(client), "endpoint": endpoint or ""}
+
+
+def embedding_usage(client: Embeddings) -> dict[str, int | None]:
+    return {
+        "embedding_api_calls": getattr(client, "request_count", None),
+        "embedding_input_tokens": getattr(client, "input_tokens", None),
+    }

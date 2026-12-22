@@ -42,7 +42,7 @@ from compliance_rag.data_agent.schemas import (
     LoadedFile,
     slug,
 )
-from compliance_rag.llm import extract_json, get_embeddings, get_llm, strip_thinking
+from compliance_rag.llm import extract_json, get_embeddings, get_agent_llm, provider_error_detail, strip_thinking
 
 log = logging.getLogger(__name__)
 
@@ -171,7 +171,7 @@ class DocumentAgent:
     def llm(self) -> BaseChatModel:
         """Lazily resolve the shared Colab / local Qwen chat model."""
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_agent_llm("document")
         return self._llm
 
     @property
@@ -272,7 +272,9 @@ class DocumentAgent:
                     if context:
                         c.context = context
             except Exception as exc:
-                log.warning("DocumentAgent chunk batch %d LLM enrichment failed: %s", start // self.batch_size, exc)
+                if provider_error_detail(exc):
+                    raise
+                log.warning("DocumentAgent chunk batch %d LLM enrichment failed (%s)", start // self.batch_size, type(exc).__name__)
         return chunks
 
     def embed_chunks(
@@ -428,7 +430,9 @@ class DocumentAgent:
                     is_latest=is_latest,
                 )
             except Exception as exc:
-                log.warning("DocumentAgent LLM enrichment unavailable (%s); falling back to fast metadata.", exc)
+                if provider_error_detail(exc):
+                    raise
+                log.warning("DocumentAgent LLM enrichment unavailable (%s).", type(exc).__name__)
                 doc_meta = build_fast_metadata(
                     loaded,
                     doc_id,
@@ -456,7 +460,9 @@ class DocumentAgent:
                 if vectors:
                     saved_emb_path = self._save_embeddings(json_path, doc_id, vectors)
             except Exception as exc:
-                log.warning("DocumentAgent embeddings unavailable (%s); continuing without sidecar vectors.", exc)
+                if provider_error_detail(exc):
+                    raise
+                log.warning("DocumentAgent embeddings unavailable (%s).", type(exc).__name__)
 
         stats.processing_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         pkg = DocumentPackageJSON(document=doc_meta, stats=stats, chunks=chunks)

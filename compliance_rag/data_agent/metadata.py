@@ -13,7 +13,7 @@ from compliance_rag.data_agent.schemas import (
     DocumentMetadataLLM,
     LoadedFile,
 )
-from compliance_rag.llm import extract_json, get_llm
+from compliance_rag.llm import extract_json, get_agent_llm, provider_error_detail
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ class MetadataAgent:
     @property
     def llm(self) -> BaseChatModel:
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_agent_llm("document")
         return self._llm
 
     def document_metadata(self, doc: LoadedFile) -> DocumentMetadataLLM:
@@ -159,7 +159,9 @@ class MetadataAgent:
                         c.content_type = ct
                     c.context = str(item.get("context", "")).strip() or c.context
             except Exception as exc:
-                log.warning("Chunk batch %d not enriched: %s", start // self.batch_size, exc)
+                if provider_error_detail(exc):
+                    raise
+                log.warning("Chunk batch %d not enriched: %s", start // self.batch_size, type(exc).__name__)
         return chunks
 
 

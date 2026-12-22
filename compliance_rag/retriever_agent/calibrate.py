@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -13,9 +14,10 @@ from langchain_core.embeddings import Embeddings
 from compliance_rag.data_agent.demo_corpus import build_demo_documents
 from compliance_rag.data_agent.embedding import ToSStore
 from compliance_rag.retriever_agent.retriever_agent import RetrieverAgent
+from compliance_rag.llm import data_directory, embedding_usage, load_project_env, model_label, provider_error_detail
 
 DEFAULT_DATASET = Path("compliance_rag/critic_agent/benchmark.json")
-DEFAULT_OUTPUT = Path("eval/results/calibration.json")
+DEFAULT_OUTPUT = Path("eval/runs/calibration.json")
 DEFAULT_CONFIG_PATH = Path("data/calibration_config.json")
 DEFAULT_OOD_UNANSWERABLES = [
     "Какая сегодня погода в Москве?",
@@ -151,14 +153,12 @@ def load_calibrated_threshold(config_path: str | Path = DEFAULT_CONFIG_PATH, def
 
 
 def main() -> None:
-    from dotenv import load_dotenv
-
-    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+    load_project_env()
     p = argparse.ArgumentParser(description="Calibrate RetrieverAgent abstention threshold")
     p.add_argument("--dataset", default=str(DEFAULT_DATASET))
-    p.add_argument("--store-dir", default="data")
+    p.add_argument("--store-dir", default=str(data_directory()))
     p.add_argument("--output", default=str(DEFAULT_OUTPUT))
-    p.add_argument("--config-out", default=str(DEFAULT_CONFIG_PATH))
+    p.add_argument("--config-out", type=Path)
     p.add_argument("--include-ood", action="store_true")
     p.add_argument("--embeddings", choices=["auto", "hash"], default="auto")
     p.add_argument("--apply", action="store_true")
@@ -166,16 +166,23 @@ def main() -> None:
 
     ans, unans = load_calibration_questions(args.dataset, include_ood=args.include_ood)
     sdir = Path(args.store_dir)
+    started = time.perf_counter()
     if args.embeddings == "hash":
         docs = list(ToSStore(storage_dir=sdir).chunks.values()) if (sdir / "chunks.jsonl").exists() else build_demo_documents()
-        retriever, emb_label = RetrieverAgent(chunks=docs, embeddings=_HashEmbeddings()), "hash_fallback"
-    elif (sdir / "chunks.jsonl").exists() and (sdir / "vectorstore.json").exists():
-        retriever, emb_label = RetrieverAgent(store=ToSStore(storage_dir=sdir)), "local_qwen3_embedding"
+        retriever = RetrieverAgent(chunks=docs, embeddings=_HashEmbeddings())
+    elif (sdir / "chunks.jsonl").exists():
+        retriever = RetrieverAgent(store=ToSStore(storage_dir=sdir))
     else:
-        retriever, emb_label = RetrieverAgent(chunks=build_demo_documents()), "local_qwen3_embedding_demo"
+        retriever = RetrieverAgent(chunks=build_demo_documents())
 
     report = calibrate_retriever(retriever, ans, unans)
-    report.update({"dataset": args.dataset, "store_dir": args.store_dir, "embeddings": emb_label, "include_ood": args.include_ood})
+    emb = retriever.store.embeddings
+    emb_label = model_label(emb)
+    report.update({
+        "dataset": args.dataset, "store_dir": args.store_dir, "embeddings": emb_label,
+        "include_ood": args.include_ood, "elapsed_s": round(time.perf_counter() - started, 3),
+        **embedding_usage(emb),
+    })
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -184,8 +191,14 @@ def main() -> None:
     print(f"Optimal threshold ({emb_label}): {b['threshold']:.2f} (P={b['precision']:.4f}, R={b['recall']:.4f}, F1={b['f1']:.4f}, Acc={b['accuracy']:.4f})")
     print(f"Saved: {out}")
     if args.apply:
-        print(f"Applied: {save_calibration_config(b['threshold'], metrics=b, config_path=args.config_out)}")
+        print(f"Applied: {save_calibration_config(b['threshold'], metrics=b, config_path=args.config_out or sdir / "calibration_config.json")}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        detail = provider_error_detail(exc)
+        if detail:
+            raise SystemExit(detail) from None
+        raise

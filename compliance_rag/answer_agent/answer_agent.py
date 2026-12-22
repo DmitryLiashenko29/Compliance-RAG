@@ -6,7 +6,7 @@ from typing import Any
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from compliance_rag.llm import get_llm, strip_thinking
+from compliance_rag.llm import get_agent_llm, strip_thinking
 
 ANSWER_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -61,7 +61,7 @@ class AnswerAgent:
     @property
     def llm(self) -> BaseChatModel:
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_agent_llm("answer")
         return self._llm
 
     def generate(

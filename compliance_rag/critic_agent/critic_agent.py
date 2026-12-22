@@ -9,7 +9,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, ConfigDict, Field
 
-from compliance_rag.llm import get_llm, strip_thinking
+from compliance_rag.llm import get_agent_llm, strip_thinking
 
 DecisionType = Literal["pass", "search_more", "clarify", "insufficient"]
 VersionRelationType = Literal["none", "same", "changed_scope", "clarification", "conflict", "unknown"]
@@ -35,6 +35,8 @@ class CriticVerdict(BaseModel):
     follow_up_query: str = ""
     clarification_question: str = ""
 
+
+INVALID_CRITIC_RESPONSE = "Не удалось проверить формат решения Критика."
 
 CRITIC_PROMPT = ChatPromptTemplate.from_messages([
     ("system", """You are the Critic Agent for document-grounded answers. Audit evidence, do not answer.
@@ -148,7 +150,7 @@ class CriticAgent:
     @property
     def llm(self) -> BaseChatModel:
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_agent_llm("critic")
         return self._llm
 
     def evaluate(
@@ -193,7 +195,7 @@ class CriticAgent:
             except Exception:
                 pass
         if verdict is None:
-            return _reject("Не удалось проверить формат решения Критика.")
+            return _reject(INVALID_CRITIC_RESPONSE)
         return _audit(verdict, question, hits, lookups, search_exhausted)
 
 

@@ -23,7 +23,9 @@ from compliance_rag.answer_agent import AnswerAgent
 from compliance_rag.data_agent.demo_corpus import build_demo_documents
 from compliance_rag.data_agent.embedding import ToSStore
 from compliance_rag.graph import build_rag_graph
-from compliance_rag.llm import get_embeddings, get_llm
+from compliance_rag.llm import (
+    data_directory, embedding_usage, get_embeddings, get_llm, load_project_env, model_label, provider_error_detail,
+)
 from compliance_rag.planner_agent import PlannerAgent
 from compliance_rag.retriever_agent import RetrieverAgent, baseline_rag
 from compliance_rag.retriever_agent.calibrate import _HashEmbeddings
@@ -51,7 +53,7 @@ from eval.metrics import (
 )
 
 DEFAULT_DATASET = Path("compliance_rag/critic_agent/benchmark.json")
-DEFAULT_OUTPUT_DIR = Path("eval/results")
+DEFAULT_OUTPUT_DIR = Path("eval/runs")
 DEFAULT_LEGALBENCH_SUMMARY = Path("eval/results/legalbench_privacyqa.json")
 KP1_TARGETS = {"citation_accuracy_relaxed": 0.80, "faithfulness": 0.85, "version_conflict_recall": 0.70}
 PUBLISHED_LEGALBENCH_BASELINES = [
@@ -64,6 +66,7 @@ CSV_FIELDS = [
     "mode", "id", "type", "family", "question", "predicted_answer", "reference_answer",
     "required_evidence_ids", "retrieved_chunk_ids", "retrieved_versions", "parsed_citations",
     "critic_decision", "version_relation", "attempts", "retried", "latency_s", "llm_calls",
+    "llm_input_tokens", "llm_output_tokens", "critic_trace",
     "precision_at_3", "precision_at_4", "precision_at_5", "precision_at_8",
     "recall_at_3", "recall_at_4", "recall_at_5", "recall_at_8", "mrr", "ndcg_at_5",
     "version_routing_accuracy", "citation_accuracy_exact", "citation_accuracy_relaxed",
@@ -76,6 +79,8 @@ CSV_FIELDS = [
 class _CountingChatModel(BaseChatModel):
     inner: Any
     call_count: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     model_config = {"arbitrary_types_allowed": True}
 
     @property
@@ -84,7 +89,13 @@ class _CountingChatModel(BaseChatModel):
 
     def _generate(self, messages: list[BaseMessage], stop: list[str] | None = None, run_manager: Any = None, **kwargs: Any) -> ChatResult:
         self.call_count += 1
-        return self.inner._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        result = self.inner._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        for generation in result.generations:
+            usage = getattr(generation.message, "usage_metadata", None)
+            if usage:
+                self.input_tokens = (self.input_tokens or 0) + usage["input_tokens"]
+                self.output_tokens = (self.output_tokens or 0) + usage["output_tokens"]
+        return result
 
 
 class OfflineMockLLM(SimpleChatModel):
@@ -136,6 +147,8 @@ def run_single_query(
 ) -> dict[str, Any]:
     q_text = str(q["question"])
     llm.call_count = 0
+    llm.input_tokens = llm.output_tokens = None
+    critic_trace = []
     t0 = time.perf_counter()
     error, answer, sources, decision, relation, attempts = "", "", [], "n/a", "none", 1
 
@@ -159,15 +172,19 @@ def run_single_query(
             decision = str(out.get("critic_decision", "pass"))
             relation = str(out.get("version_relation", "none"))
             attempts = int(out.get("attempts", 1))
+            critic_trace = out.get("critic_trace", [])
         else:
             raise ValueError(f"Unsupported mode: {mode!r}")
     except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
+        if provider_error_detail(exc):
+            raise
+        error = type(exc).__name__
 
     return {
         "answer": answer, "sources": sources, "critic_decision": decision, "version_relation": relation,
         "attempts": attempts, "retried": attempts > 1, "latency_s": round(time.perf_counter() - t0, 4),
-        "llm_calls": llm.call_count, "error": error,
+        "llm_calls": llm.call_count, "error": error, "critic_trace": critic_trace,
+        "llm_input_tokens": llm.input_tokens, "llm_output_tokens": llm.output_tokens,
     }
 
 
@@ -212,6 +229,8 @@ def score_query_record(
         "critic_decision": out["critic_decision"], "version_relation": out["version_relation"],
         "attempts": out["attempts"], "retried": out["retried"], "latency_s": out["latency_s"],
         "llm_calls": out["llm_calls"], "error": out["error"],
+        "llm_input_tokens": out.get("llm_input_tokens"), "llm_output_tokens": out.get("llm_output_tokens"),
+        "critic_trace": json.dumps(out.get("critic_trace", []), ensure_ascii=False),
         "precision_at_3": round(precision_at_k(sources, req_ids, 3), 4) if req_ids else None,
         "precision_at_4": round(precision_at_k(sources, req_ids, 4), 4) if req_ids else None,
         "precision_at_5": round(precision_at_k(sources, req_ids, 5), 4) if req_ids else None,
@@ -256,7 +275,12 @@ def aggregate_records(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     for r in records:
         if r.get("failure_category"):
             fail_counts[str(r["failure_category"])] += 1
+    token_usage = {}
+    for key in ("llm_input_tokens", "llm_output_tokens"):
+        values = [r[key] for r in records if r.get(key) is not None]
+        token_usage[key] = sum(values) if values else None
     return {
+        **token_usage,
         "num_queries": len(records), "num_errors": sum(1 for r in records if r.get("error")),
         **{k: _mean(ev_recs, k) for k in ("precision_at_3", "precision_at_4", "precision_at_5", "precision_at_8", "recall_at_3", "recall_at_4", "recall_at_5", "recall_at_8", "mrr", "ndcg_at_5", "citation_accuracy_exact", "citation_accuracy_relaxed", "citation_recall")},
         **{k: _mean(records, k) for k in ("version_routing_accuracy", "citation_precision", "stale_citation_rate", "faithfulness", "hallucination_rate", "answer_correctness")},
@@ -284,6 +308,8 @@ def write_metrics_table(summary: dict[str, Any], path: Path, legalbench: dict[st
         f"- **Dataset:** `{meta['dataset']}` ({meta['num_questions']} questions)",
         f"- **Seed:** `{meta['seed']}` | **Top-k:** `{meta['top_k']}` | **Judge:** `{meta['judge_mode']}` | **Embeddings:** `{meta['embeddings_mode']}`",
     ]
+    if meta.get("chat_model"):
+        lines.append(f"- **Chat model:** `{meta['chat_model']}`")
     if meta.get("is_mock"):
         lines.append("- **Run mode:** `offline-mock`")
     lines += ["", "## 1. Internal Benchmark (3-Way Ablation)", "", "| " + " | ".join(["Metric"] + [m.replace("_", " ").title() for m in modes] + ["KP1 Target"]) + " |", "| " + " | ".join(["---"] + ["---:"] * (len(modes) + 1)) + " |"]
@@ -361,7 +387,7 @@ def run_evaluation(
     limit: int | None = None,
     seed: int = 42,
     top_k: int = 4,
-    store_dir: str | Path = "data",
+    store_dir: str | Path | None = None,
     llm: BaseChatModel | None = None,
     embeddings: Embeddings | None = None,
     use_llm_judge: bool = False,
@@ -376,29 +402,23 @@ def run_evaluation(
     if limit and limit > 0:
         questions = questions[:limit]
 
-    if embeddings is not None:
-        emb_obj, emb_label = embeddings, "injected"
-    elif embeddings_mode == "hash":
-        emb_obj, emb_label = _HashEmbeddings(), "hash_fallback"
-    else:
-        try:
-            emb_obj, emb_label = get_embeddings(), "local_qwen3_embedding"
-        except Exception:
-            emb_obj, emb_label = None, "lexical_fallback"
+    use_hash = offline_mock or embeddings_mode == "hash"
+    emb_obj = embeddings if embeddings is not None else (_HashEmbeddings() if use_hash else get_embeddings())
+    emb_label = model_label(emb_obj)
 
-    sdir = Path(store_dir)
-    use_temp = embeddings_mode == "hash" or not (sdir / "chunks.jsonl").exists()
+    sdir = Path(store_dir) if store_dir is not None else data_directory()
+    use_temp = use_hash or not (sdir / "chunks.jsonl").exists()
     with (tempfile.TemporaryDirectory() if use_temp else nullcontext()) as tmp_dir:
         if use_temp:
             docs = list(ToSStore(storage_dir=sdir).chunks.values()) if (sdir / "chunks.jsonl").exists() else build_demo_documents()
-            store = ToSStore(storage_dir=tmp_dir, embeddings=emb_obj or _HashEmbeddings())
+            store = ToSStore(storage_dir=tmp_dir, embeddings=emb_obj)
             store.add_documents(docs)
         else:
             store = ToSStore(storage_dir=sdir, embeddings=emb_obj)
 
         base_llm = llm or (OfflineMockLLM() if offline_mock else get_llm())
         counting_llm = _CountingChatModel(inner=base_llm)
-        judge_llm = base_llm if (use_llm_judge and not offline_mock) else None
+        judge_llm = _CountingChatModel(inner=base_llm) if (use_llm_judge and not offline_mock) else None
         retriever = RetrieverAgent(store=store, llm=counting_llm, embeddings=emb_obj)
         planner, answerer = PlannerAgent(llm=counting_llm), AnswerAgent(llm=counting_llm)
         graph = build_rag_graph(store=store, llm=counting_llm, top_k=top_k)
@@ -407,7 +427,7 @@ def run_evaluation(
         mode_sums: dict[str, dict[str, Any]] = {}
         by_cat: dict[str, dict[str, dict[str, Any]]] = {}
         judge_cache: dict[tuple[str, str, tuple[str, ...]], dict[str, float]] = {}
-        score_emb = None if embeddings_mode == "hash" else emb_obj
+        score_emb = None if use_hash else emb_obj
         for mode in modes:
             m_recs: list[dict[str, Any]] = []
             for idx, q in enumerate(questions, 1):
@@ -434,6 +454,10 @@ def run_evaluation(
         "metadata": {
             "dataset": str(dataset_path), "num_questions": len(questions), "seed": seed, "top_k": top_k,
             "judge_mode": "llm" if judge_llm else "heuristic", "embeddings_mode": emb_label,
+            "chat_model": model_label(base_llm), **embedding_usage(emb_obj),
+            "judge_calls": judge_llm.call_count if judge_llm else 0,
+            "judge_input_tokens": judge_llm.input_tokens if judge_llm else None,
+            "judge_output_tokens": judge_llm.output_tokens if judge_llm else None,
             "is_mock": bool(offline_mock), "timestamp": datetime.now(timezone.utc).isoformat(), "kp1_targets": KP1_TARGETS,
         },
         "modes": mode_sums,
@@ -452,7 +476,7 @@ def rescore_from_csv(
     output_dir: str | Path = DEFAULT_OUTPUT_DIR,
     seed: int = 42,
     top_k: int = 4,
-    store_dir: str | Path = "data",
+    store_dir: str | Path | None = None,
     llm: BaseChatModel | None = None,
     embeddings: Embeddings | None = None,
     use_llm_judge: bool = False,
@@ -467,7 +491,7 @@ def rescore_from_csv(
     with Path(csv_path).open("r", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
 
-    store = ToSStore(storage_dir=store_dir)
+    store = ToSStore(storage_dir=store_dir if store_dir is not None else data_directory())
     docs_iter = store.chunks.values() if store.chunks else build_demo_documents()
     chunk_map: dict[str, dict[str, Any]] = {}
     for doc in docs_iter:
@@ -480,18 +504,13 @@ def rescore_from_csv(
             "heading_path": m.get("heading_path", ""), "text": m.get("raw_text", doc.page_content),
         }
 
-    if embeddings is not None:
-        emb_obj, emb_label = embeddings, "injected"
-    elif embeddings_mode == "hash":
-        emb_obj, emb_label = _HashEmbeddings(), "hash_fallback"
-    else:
-        try:
-            emb_obj, emb_label = get_embeddings(), "local_qwen3_embedding"
-        except Exception:
-            emb_obj, emb_label = None, "lexical_fallback"
+    use_hash = offline_mock or embeddings_mode == "hash"
+    emb_obj = embeddings if embeddings is not None else (_HashEmbeddings() if use_hash else get_embeddings())
+    emb_label = model_label(emb_obj)
 
-    judge_llm = (llm or get_llm()) if (use_llm_judge and not offline_mock) else None
-    score_emb = None if embeddings_mode == "hash" else emb_obj
+    judge_model = (llm or get_llm()) if (use_llm_judge and not offline_mock) else None
+    judge_llm = _CountingChatModel(inner=judge_model) if judge_model else None
+    score_emb = None if use_hash else emb_obj
     judge_cache: dict[tuple[str, str, tuple[str, ...]], dict[str, float]] = {}
 
     by_mode: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -516,6 +535,9 @@ def rescore_from_csv(
                 "latency_s": float(row.get("latency_s") or 0.0),
                 "llm_calls": int(float(row.get("llm_calls") or 0)),
                 "error": row.get("error", ""),
+                "critic_trace": json.loads(row.get("critic_trace") or "[]"),
+                "llm_input_tokens": int(row["llm_input_tokens"]) if row.get("llm_input_tokens") else None,
+                "llm_output_tokens": int(row["llm_output_tokens"]) if row.get("llm_output_tokens") else None,
             }
             rec = score_query_record(mode, q, out, judge_llm, score_emb, judge_cache=judge_cache)
             m_recs.append(rec)
@@ -536,7 +558,11 @@ def rescore_from_csv(
         "metadata": {
             "dataset": str(dataset_path), "num_questions": len(next(iter(by_mode.values()), [])),
             "seed": seed, "top_k": top_k, "judge_mode": "llm" if judge_llm else "heuristic",
-            "embeddings_mode": emb_label, "is_mock": bool(offline_mock),
+            "embeddings_mode": emb_label, "is_mock": bool(offline_mock), **embedding_usage(emb_obj),
+            "judge_model": model_label(judge_model) if judge_model else None,
+            "judge_calls": judge_llm.call_count if judge_llm else 0,
+            "judge_input_tokens": judge_llm.input_tokens if judge_llm else None,
+            "judge_output_tokens": judge_llm.output_tokens if judge_llm else None,
             "timestamp": datetime.now(timezone.utc).isoformat(), "kp1_targets": KP1_TARGETS,
         },
         "modes": mode_sums,
@@ -550,9 +576,7 @@ def rescore_from_csv(
 
 
 def main() -> None:
-    from dotenv import load_dotenv
-
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    load_project_env()
     p = argparse.ArgumentParser(description="Run 3-way Compliance RAG evaluation")
     p.add_argument("--modes", nargs="+", default=["baseline", "no_critic", "full_agentic"], choices=["baseline", "no_critic", "full_agentic"])
     p.add_argument("--dataset", default=str(DEFAULT_DATASET))
@@ -560,7 +584,7 @@ def main() -> None:
     p.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR))
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--top-k", type=int, default=4)
-    p.add_argument("--store-dir", default="data")
+    p.add_argument("--store-dir", default=str(data_directory()))
     p.add_argument("--use-llm-judge", action="store_true")
     p.add_argument("--offline-mock", action="store_true")
     p.add_argument("--embeddings", choices=["auto", "hash"], default="auto")
@@ -588,4 +612,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        detail = provider_error_detail(exc)
+        if detail:
+            raise SystemExit(detail) from None
+        raise

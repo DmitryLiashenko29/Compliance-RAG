@@ -10,7 +10,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from compliance_rag.llm import extract_json, strip_thinking
+from compliance_rag.llm import provider_error_detail, extract_json, strip_thinking
 
 _STOPWORDS = frozenset(
     {
@@ -138,7 +138,9 @@ def _embedding_supported(claim: str, context: str, embeddings: Embeddings, thres
         vecs = embeddings.embed_documents([claim, *candidates])
         claim_vec = vecs[0]
         return any(_cos_vec(claim_vec, cv) >= threshold for cv in vecs[1:])
-    except Exception:
+    except Exception as exc:
+        if provider_error_detail(exc):
+            raise
         return False
 
 
@@ -438,7 +440,9 @@ def citation_precision(
         claim, excerpt = valid_pairs[0]
         try:
             ok = bool(_judge_json(_CITATION_PROMPT, llm, {"claim": claim, "excerpt": excerpt}).get("supported"))
-        except Exception:
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
             ok = _fallback(claim, excerpt)
         return _clamp01(int(ok) / total)
 
@@ -452,10 +456,14 @@ def citation_precision(
             for claim, excerpt in valid_pairs[1:]:
                 try:
                     results.append(bool(_judge_json(_CITATION_PROMPT, llm, {"claim": claim, "excerpt": excerpt}).get("supported")))
-                except Exception:
+                except Exception as exc:
+                    if provider_error_detail(exc):
+                        raise
                     results.append(_fallback(claim, excerpt))
             return _clamp01(sum(1 for x in results if x) / total)
-    except Exception:
+    except Exception as exc:
+        if provider_error_detail(exc):
+            raise
         pass
     return _clamp01(sum(1 for c, e in valid_pairs if _fallback(c, e)) / total)
 
@@ -500,7 +508,9 @@ def faithfulness(
             claims = _judge_json(_FAITHFULNESS_PROMPT, llm, {"context": ctx, "answer": ans}).get("claims")
             if isinstance(claims, list) and claims:
                 return _clamp01(sum(1 for c in claims if isinstance(c, dict) and c.get("supported")) / len(claims))
-        except Exception:
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
             pass
     claims_list = decompose_claims(ans)
     if not claims_list:
@@ -525,14 +535,18 @@ def answer_correctness(prediction: str, reference: str, embeddings: Embeddings |
         try:
             v1, v2 = embeddings.embed_documents([pred, ref])
             sim = _clamp01(_cos_vec(v1, v2))
-        except Exception:
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
             pass
     if llm is not None:
         try:
             parsed = _judge_json(_CORRECTNESS_PROMPT, llm, {"reference": ref, "prediction": pred})
             if "score" in parsed:
                 return _clamp01(0.5 * sim + 0.5 * _clamp01(float(parsed["score"])))
-        except Exception:
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
             pass
     return _clamp01(sim)
 
@@ -565,7 +579,9 @@ def judge_all_metrics(
         try:
             v1, v2 = embeddings.embed_documents([ans, ref])
             sim = _clamp01(_cos_vec(v1, v2))
-        except Exception:
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
             pass
 
     parsed: dict[str, Any] = {}
@@ -577,7 +593,9 @@ def judge_all_metrics(
                 "answer": ans,
                 "pairs": pairs_text,
             })
-        except Exception:
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
             parsed = {}
 
     claims = parsed.get("claims")

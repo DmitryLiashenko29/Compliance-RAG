@@ -85,7 +85,7 @@ class ComplianceRAGTests(unittest.TestCase):
         get_llm.cache_clear()
         self.addCleanup(get_llm.cache_clear)
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(chat_backend(), "huggingface")
+            self.assertEqual(chat_backend(), "openrouter")
 
         with patch.dict(
             os.environ,

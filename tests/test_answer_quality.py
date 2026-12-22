@@ -144,6 +144,15 @@ class TestAnswerQuality(unittest.TestCase):
                 self.assertNotIn("Это подтверждено", result["answer"])
                 self.assertNotIn("без ограничений", result["answer"])
 
+    def test_invalid_critic_json_explains_the_model_failure(self) -> None:
+        self.assertEqual(self.upload("policy.md", "## Возврат\nВозврат доступен в течение 14 дней.").status_code, 200)
+        self.model.verdict = "bad"
+        result = self.ask("Какой срок возврата?")
+        self.assertEqual(result["critic_decision"], "insufficient")
+        self.assertEqual(result["answer"], "Не удалось проверить формат решения Критика.")
+        self.assertEqual(result["sources"], [])
+        self.assertEqual(self.model.answer_prompts, [])
+
     def test_clarify_and_empty_scope(self) -> None:
         self.assertEqual(self.upload("rules.txt", "Пользователям запрещён спам.").status_code, 200)
         self.model.verdict = "clarify"

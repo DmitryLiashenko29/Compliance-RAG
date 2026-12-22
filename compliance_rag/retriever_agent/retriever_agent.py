@@ -18,7 +18,7 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from compliance_rag.data_agent.embedding import ToSStore
 from compliance_rag.data_agent.pipeline import ingest_text
-from compliance_rag.llm import get_llm, strip_thinking
+from compliance_rag.llm import get_agent_llm, provider_error_detail, strip_thinking
 
 _VERSION_HINT_RE = re.compile(
     r"\b(изменил\w*|изменени\w*|сравн\w*|верси\w*|редакци\w*|раньше|ранее|"
@@ -82,7 +82,7 @@ class RetrieverAgent:
     @property
     def llm(self) -> BaseChatModel:
         if self._llm is None:
-            self._llm = get_llm()
+            self._llm = get_agent_llm("retriever")
         return self._llm
 
     def route(self, question: str) -> Literal["latest", "all"]:
@@ -95,8 +95,9 @@ class RetrieverAgent:
             label = raw.strip(" .\n\"'`").lower()
             if label in ("latest", "all"):
                 return label  # type: ignore[return-value]
-        except Exception:
-            pass
+        except Exception as exc:
+            if provider_error_detail(exc):
+                raise
         return "all"
 
     def search(
