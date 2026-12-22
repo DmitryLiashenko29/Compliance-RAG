@@ -1,0 +1,22 @@
+# Orchestration and OpenAI-compatible clients
+langchain-core>=0.3.0
+langgraph>=0.2.0
+langchain-community>=0.3.0
+langchain-text-splitters>=0.3.0
+langchain-openai>=1.1.0
+openai>=1.109.1
+httpx>=0.27.0
+
+# Parsing, hybrid retrieval and public LegalBench dataset download
+pymupdf4llm>=0.0.17
+pypdf>=5.0.0
+rank-bm25>=0.2.2
+numpy>=1.26.0
+huggingface-hub>=0.34.0
+
+# Web application
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9
+python-dotenv>=1.0.0
+pydantic>=2.7.0

@@ -1,0 +1,418 @@
+{
+  "optimal_threshold": 0.45,
+  "best_metrics": {
+    "threshold": 0.45,
+    "precision": 0.8571,
+    "recall": 0.6,
+    "f1": 0.7059,
+    "accuracy": 0.8438,
+    "tp": 6,
+    "fp": 1,
+    "tn": 21,
+    "fn": 4
+  },
+  "answerable_stats": {
+    "count": 22,
+    "min": 0.44,
+    "mean": 0.5748,
+    "max": 0.755
+  },
+  "unanswerable_stats": {
+    "count": 10,
+    "min": 0.125,
+    "mean": 0.3759,
+    "max": 0.703
+  },
+  "curve": [
+    {
+      "threshold": 0.1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.6875,
+      "tp": 0,
+      "fp": 0,
+      "tn": 22,
+      "fn": 10
+    },
+    {
+      "threshold": 0.15,
+      "precision": 1.0,
+      "recall": 0.2,
+      "f1": 0.3333,
+      "accuracy": 0.75,
+      "tp": 2,
+      "fp": 0,
+      "tn": 22,
+      "fn": 8
+    },
+    {
+      "threshold": 0.2,
+      "precision": 1.0,
+      "recall": 0.3,
+      "f1": 0.4615,
+      "accuracy": 0.7812,
+      "tp": 3,
+      "fp": 0,
+      "tn": 22,
+      "fn": 7
+    },
+    {
+      "threshold": 0.25,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "accuracy": 0.8438,
+      "tp": 5,
+      "fp": 0,
+      "tn": 22,
+      "fn": 5
+    },
+    {
+      "threshold": 0.3,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "accuracy": 0.8438,
+      "tp": 5,
+      "fp": 0,
+      "tn": 22,
+      "fn": 5
+    },
+    {
+      "threshold": 0.35,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "accuracy": 0.8438,
+      "tp": 5,
+      "fp": 0,
+      "tn": 22,
+      "fn": 5
+    },
+    {
+      "threshold": 0.4,
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "accuracy": 0.8438,
+      "tp": 5,
+      "fp": 0,
+      "tn": 22,
+      "fn": 5
+    },
+    {
+      "threshold": 0.45,
+      "precision": 0.8571,
+      "recall": 0.6,
+      "f1": 0.7059,
+      "accuracy": 0.8438,
+      "tp": 6,
+      "fp": 1,
+      "tn": 21,
+      "fn": 4
+    },
+    {
+      "threshold": 0.5,
+      "precision": 0.6364,
+      "recall": 0.7,
+      "f1": 0.6667,
+      "accuracy": 0.7812,
+      "tp": 7,
+      "fp": 4,
+      "tn": 18,
+      "fn": 3
+    },
+    {
+      "threshold": 0.55,
+      "precision": 0.4706,
+      "recall": 0.8,
+      "f1": 0.5926,
+      "accuracy": 0.6562,
+      "tp": 8,
+      "fp": 9,
+      "tn": 13,
+      "fn": 2
+    },
+    {
+      "threshold": 0.6,
+      "precision": 0.3333,
+      "recall": 0.8,
+      "f1": 0.4706,
+      "accuracy": 0.4375,
+      "tp": 8,
+      "fp": 16,
+      "tn": 6,
+      "fn": 2
+    },
+    {
+      "threshold": 0.65,
+      "precision": 0.2963,
+      "recall": 0.8,
+      "f1": 0.4324,
+      "accuracy": 0.3438,
+      "tp": 8,
+      "fp": 19,
+      "tn": 3,
+      "fn": 2
+    },
+    {
+      "threshold": 0.7,
+      "precision": 0.2963,
+      "recall": 0.8,
+      "f1": 0.4324,
+      "accuracy": 0.3438,
+      "tp": 8,
+      "fp": 19,
+      "tn": 3,
+      "fn": 2
+    },
+    {
+      "threshold": 0.75,
+      "precision": 0.3226,
+      "recall": 1.0,
+      "f1": 0.4878,
+      "accuracy": 0.3438,
+      "tp": 10,
+      "fp": 21,
+      "tn": 1,
+      "fn": 0
+    },
+    {
+      "threshold": 0.8,
+      "precision": 0.3125,
+      "recall": 1.0,
+      "f1": 0.4762,
+      "accuracy": 0.3125,
+      "tp": 10,
+      "fp": 22,
+      "tn": 0,
+      "fn": 0
+    },
+    {
+      "threshold": 0.85,
+      "precision": 0.3125,
+      "recall": 1.0,
+      "f1": 0.4762,
+      "accuracy": 0.3125,
+      "tp": 10,
+      "fp": 22,
+      "tn": 0,
+      "fn": 0
+    },
+    {
+      "threshold": 0.9,
+      "precision": 0.3125,
+      "recall": 1.0,
+      "f1": 0.4762,
+      "accuracy": 0.3125,
+      "tp": 10,
+      "fp": 22,
+      "tn": 0,
+      "fn": 0
+    }
+  ],
+  "timestamp": "2026-12-20T12:38:35.212701+00:00",
+  "samples": {
+    "answerable": [
+      {
+        "id": "Q01",
+        "question": "Можно ли использовать Reddit без настоящего имени по редакции R2?",
+        "score": 0.746,
+        "label": "answerable"
+      },
+      {
+        "id": "Q02",
+        "question": "Считается ли спамом только автоматическая массовая активность по редакции R2?",
+        "score": 0.554,
+        "label": "answerable"
+      },
+      {
+        "id": "Q03",
+        "question": "К кому обратиться, если непонятно, считается ли публикация спамом в конкретном сообществе Reddit по R2?",
+        "score": 0.755,
+        "label": "answerable"
+      },
+      {
+        "id": "Q04",
+        "question": "Разрешает ли R2 только просматривать сообщество Reddit после блокировки в нём, без участия?",
+        "score": 0.576,
+        "label": "answerable"
+      },
+      {
+        "id": "Q05",
+        "question": "Разрешает ли R2 публиковать личные данные человека только потому, что они уже доступны на другом сайте?",
+        "score": 0.597,
+        "label": "answerable"
+      },
+      {
+        "id": "Q06",
+        "question": "Что требует Rule 6 в R2 от маркировки контента и сообществ Reddit?",
+        "score": 0.737,
+        "label": "answerable"
+      },
+      {
+        "id": "Q07",
+        "question": "Какие меры к аккаунтам перечислены в Enforcement редакции R2?",
+        "score": 0.635,
+        "label": "answerable"
+      },
+      {
+        "id": "Q08",
+        "question": "Можно ли по R2 создавать аккаунты Reddit автоматизированными или агентными средствами?",
+        "score": 0.547,
+        "label": "answerable"
+      },
+      {
+        "id": "Q09",
+        "question": "Разрешены ли по R2 псевдоним и фан-аккаунт знаменитости, и где проходит граница допустимого?",
+        "score": 0.635,
+        "label": "answerable"
+      },
+      {
+        "id": "Q10",
+        "question": "Как по R2 различаются спам и манипуляция голосами?",
+        "score": 0.44,
+        "label": "answerable"
+      },
+      {
+        "id": "Q11",
+        "question": "Можно ли по R2 публиковать официальный рабочий контакт публичного лица и одновременно его домашний адрес?",
+        "score": 0.576,
+        "label": "answerable"
+      },
+      {
+        "id": "Q12",
+        "question": "Разрешает ли R2 резко критиковать публичное лицо и преследовать его семью в ходе такой критики?",
+        "score": 0.576,
+        "label": "answerable"
+      },
+      {
+        "id": "Q13",
+        "question": "Разрешает ли R2 создать второй аккаунт для обхода блокировки сообщества и просто читать это сообщество без участия?",
+        "score": 0.515,
+        "label": "answerable"
+      },
+      {
+        "id": "Q14",
+        "question": "Какие ограничения R2 описывает для приложения, которое показывает удалённый пользователем контент и рассылает незапрошенные сообщения автоматически?",
+        "score": 0.526,
+        "label": "answerable"
+      },
+      {
+        "id": "Q15",
+        "question": "Какие выборы прямо перечислены в Election integrity редакции Y1 и что изменилось в Y2?",
+        "score": 0.582,
+        "label": "answerable"
+      },
+      {
+        "id": "Q16",
+        "question": "Сохранился ли в Y2 по сравнению с Y1 пример о ложных заявлениях относительно результата президентских выборов США 2020 года?",
+        "score": 0.64,
+        "label": "answerable"
+      },
+      {
+        "id": "Q17",
+        "question": "Убрали ли в Y2 весь пункт Election integrity вместе с упоминанием США?",
+        "score": 0.592,
+        "label": "answerable"
+      },
+      {
+        "id": "Q18",
+        "question": "Как изменилось описание приложений и автоматизации в разъяснении Rule 8 между R1 и R2?",
+        "score": 0.461,
+        "label": "answerable"
+      },
+      {
+        "id": "Q19",
+        "question": "Как изменились пояснения к исключениям для публичных лиц в правилах приватности между R1 и R2?",
+        "score": 0.505,
+        "label": "answerable"
+      },
+      {
+        "id": "Q20",
+        "question": "Какие дополнительные разъяснения о критике публичных лиц появились в R2 по сравнению с R1?",
+        "score": 0.46,
+        "label": "answerable"
+      },
+      {
+        "id": "Q21",
+        "question": "Изменилось ли между R1 и R2 правило об обязательности настоящего имени в Rule 5?",
+        "score": 0.472,
+        "label": "answerable"
+      },
+      {
+        "id": "Q22",
+        "question": "Изменилась ли формулировка Rule 6 о маркировке контента между R1 и R2?",
+        "score": 0.518,
+        "label": "answerable"
+      }
+    ],
+    "unanswerable": [
+      {
+        "id": "Q23",
+        "question": "В течение скольких часов Reddit обязан рассмотреть жалобу на спам по материалам R2?",
+        "score": 0.703,
+        "label": "unanswerable"
+      },
+      {
+        "id": "Q24",
+        "question": "Через сколько часов приложение обязано удалить локальную копию контента после его удаления пользователем по R2?",
+        "score": 0.44,
+        "label": "unanswerable"
+      },
+      {
+        "id": "Q25",
+        "question": "Каков фиксированный денежный штраф Reddit за нарушение Rule 5 в R2?",
+        "score": 0.547,
+        "label": "unanswerable"
+      },
+      {
+        "id": "Q26",
+        "question": "Какое максимальное число часов YouTube отводит на рассмотрение жалобы по Election integrity в Y2?",
+        "score": 0.703,
+        "label": "unanswerable"
+      },
+      {
+        "id": "Q27",
+        "question": "Какой размер компенсации положен пользователю за раскрытие его личной информации по выбранным материалам R2?",
+        "score": 0.481,
+        "label": "unanswerable"
+      },
+      {
+        "id": "OOD01",
+        "question": "Какая сегодня погода в Москве?",
+        "score": 0.183,
+        "label": "unanswerable"
+      },
+      {
+        "id": "OOD02",
+        "question": "Как приготовить борщ по классическому рецепту?",
+        "score": 0.13,
+        "label": "unanswerable"
+      },
+      {
+        "id": "OOD03",
+        "question": "What is the capital of Australia?",
+        "score": 0.125,
+        "label": "unanswerable"
+      },
+      {
+        "id": "OOD04",
+        "question": "Какой курс биткоина к доллару на завтра?",
+        "score": 0.223,
+        "label": "unanswerable"
+      },
+      {
+        "id": "OOD05",
+        "question": "Напиши алгоритм быстрой сортировки на Python.",
+        "score": 0.224,
+        "label": "unanswerable"
+      }
+    ]
+  },
+  "dataset": "compliance_rag\\critic_agent\\benchmark.json",
+  "store_dir": "data",
+  "embeddings": "local_qwen3_embedding",
+  "include_ood": true
+}
