@@ -1,5 +1,6 @@
 """FastAPI web server for Compliance ToS RAG.
 
+
 What for?
 Provides a minimal, clean web interface where a user can:
   1. Upload an official company document (.pdf, .md, .txt) and index it locally.
