@@ -201,6 +201,10 @@ def main() -> None:
     p.add_argument("--output-md", default=str(DEFAULT_OUTPUT_MD))
     args = p.parse_args()
 
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
     if args.fixture:
         corpus, queries = make_synthetic_privacyqa_fixture()
     elif args.data_dir:

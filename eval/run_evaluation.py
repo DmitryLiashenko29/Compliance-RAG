@@ -550,6 +550,9 @@ def rescore_from_csv(
 
 
 def main() -> None:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     p = argparse.ArgumentParser(description="Run 3-way Compliance RAG evaluation")
     p.add_argument("--modes", nargs="+", default=["baseline", "no_critic", "full_agentic"], choices=["baseline", "no_critic", "full_agentic"])
     p.add_argument("--dataset", default=str(DEFAULT_DATASET))

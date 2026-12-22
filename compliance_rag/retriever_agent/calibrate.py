@@ -151,6 +151,9 @@ def load_calibrated_threshold(config_path: str | Path = DEFAULT_CONFIG_PATH, def
 
 
 def main() -> None:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     p = argparse.ArgumentParser(description="Calibrate RetrieverAgent abstention threshold")
     p.add_argument("--dataset", default=str(DEFAULT_DATASET))
     p.add_argument("--store-dir", default="data")

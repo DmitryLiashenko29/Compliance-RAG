@@ -245,3 +245,34 @@ To run the full benchmark suite on Colab GPU:
 # 4. Run LegalBench-RAG-mini (PrivacyQA)
 !python -m eval.run_legalbench_rag
 ```
+
+---
+
+## 7. Latest Benchmark Metrics (Colab L4 — `qwen3:30b-a3b` + `qwen3-embedding:0.6b`)
+
+- **Dataset:** `compliance_rag/critic_agent/benchmark.json` (`--limit 10`, seed `42`, top-k `4`, judge `heuristic`)
+- **Full artifacts:** `eval/results/metrics_table.md`, `eval/results/summary.json`, `eval/results/per_question.csv`, `eval/results/failure_analysis.md`
+
+| Metric | Baseline | No Critic | Full Agentic | KP1 Target |
+| --- | ---: | ---: | ---: | ---: |
+| Precision@4 | 25.00% | 27.50% | 27.50% | — |
+| Recall@4 | 80.00% | 90.00% | 90.00% | — |
+| Recall@5 | 80.00% | 95.00% | 95.00% | — |
+| Recall@8 | 80.00% | 95.00% | 95.00% | — |
+| MRR | 0.850 | 0.825 | 0.783 | — |
+| nDCG@5 | 0.792 | 0.822 | 0.792 | — |
+| Version Routing Accuracy | 87.50% | 78.75% | 83.81% | > baseline |
+| Citation Accuracy (Exact) | 75.00% | 95.00% | 30.00% | — |
+| Citation Accuracy (Relaxed) | 77.50% | 95.00% | 30.00% | >= 80% |
+| Citation Precision | 93.33% | 47.50% | 5.00% | — |
+| Citation Recall | 75.00% | 95.00% | 25.00% | — |
+| Stale Citation Rate | 17.50% | 5.00% | 0.00% | 0% |
+| Faithfulness | 0.908 | 0.802 | 0.550 | >= 0.85 |
+| Hallucination Rate | 0.092 | 0.198 | 0.450 | <= 0.15 |
+| Answer Correctness | 0.616 | 0.616 | 0.372 | — |
+| Mean Latency (s) | 11.012s | 37.391s | 80.977s | — |
+| P95 Latency (s) | 16.600s | 67.038s | 121.357s | — |
+| Avg LLM Calls / Query | 1.00 | 2.00 | 3.10 | — |
+| Critic Retry Rate | 0.00% | 0.00% | 70.00% | — |
+
+*(Note: `Version Conflict` and `Abstention F1` are `0.00` on `--limit 10` because Q01–Q10 contain only `direct`/`multi_evidence` questions; version-change and unanswerable questions are in Q11–Q30.)*
