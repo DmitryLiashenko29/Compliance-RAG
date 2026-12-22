@@ -301,9 +301,19 @@ def _split_markdown(
 
 def load_pdf(path: Path) -> list[Document]:
     """PDF -> markdown per page; strips repeated running headers/footers and carries heading stack."""
-    import pymupdf4llm
+    try:
+        import pymupdf4llm
 
-    raw_pages = list(pymupdf4llm.to_markdown(str(path), page_chunks=True))
+        raw_pages = list(pymupdf4llm.to_markdown(str(path), page_chunks=True))
+    except ImportError:
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(path))
+        raw_pages = [
+            {"text": page.extract_text() or "", "metadata": {"page_number": i + 1}}
+            for i, page in enumerate(reader.pages)
+        ]
+
     page_texts = [p.get("text", "") for p in raw_pages]
     cleaned_texts = _strip_repeated_page_furniture(page_texts)
 

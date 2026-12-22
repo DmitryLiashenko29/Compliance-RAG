@@ -372,7 +372,7 @@ def run_evaluation(
     random.seed(seed)
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    questions = json.loads(Path(dataset_path).read_text(encoding="utf-8")).get("questions", [])
+    questions = json.loads(Path(dataset_path).read_text(encoding="utf-8-sig")).get("questions", [])
     if limit and limit > 0:
         questions = questions[:limit]
 
@@ -463,14 +463,16 @@ def rescore_from_csv(
     """Re-grade saved predictions from per_question.csv without re-running RAG agents."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    questions = {q["id"]: q for q in json.loads(Path(dataset_path).read_text(encoding="utf-8")).get("questions", [])}
+    questions = {q["id"]: q for q in json.loads(Path(dataset_path).read_text(encoding="utf-8-sig")).get("questions", [])}
     with Path(csv_path).open("r", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
 
     store = ToSStore(storage_dir=store_dir)
+    docs_iter = store.chunks.values() if store.chunks else build_demo_documents()
     chunk_map: dict[str, dict[str, Any]] = {}
-    for cid, doc in store.chunks.items():
+    for doc in docs_iter:
         m = doc.metadata
+        cid = m.get("chunk_id", doc.id or "")
         chunk_map[cid] = {
             "chunk_id": cid, "doc_id": m.get("doc_id", ""), "company": m.get("company", ""),
             "document": m.get("document", ""), "version": m.get("version", ""),

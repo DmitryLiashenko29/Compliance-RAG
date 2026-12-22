@@ -47,7 +47,7 @@ def best_score(agent: RetrieverAgent, question: str, company: str | None = None,
 
 
 def load_calibration_questions(dataset_path: str | Path, include_ood: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    data = json.loads(Path(dataset_path).read_text(encoding="utf-8"))
+    data = json.loads(Path(dataset_path).read_text(encoding="utf-8-sig"))
     answerable, unanswerable = [], []
     for q in data.get("questions", []):
         if q.get("type") == "ambiguous" or q.get("expected_behavior") == "clarify":

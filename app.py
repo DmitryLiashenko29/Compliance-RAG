@@ -31,7 +31,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, Field, field_validator
-from pymupdf import EmptyFileError, FileDataError
+try:
+    from pymupdf import EmptyFileError, FileDataError
+    _PDF_ERRORS: tuple[type[Exception], ...] = (EmptyFileError, FileDataError)
+except ImportError:
+    _PDF_ERRORS = ()
 
 from compliance_rag.data_agent.corpus import ingest_ota_repo
 from compliance_rag.data_agent.demo_corpus import build_demo_packages
@@ -60,12 +64,12 @@ PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="Compliance ToS RAG", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-# API chat mode sends retrieved excerpts to the provider when answering a question.
-# Uploading a document still indexes it without sending it for LLM enrichment.
+# Keep document uploads & demo seeding fast on Colab/CPU by default.
+# Set DOCUMENT_AGENT_USE_LLM=1 to enable per-chunk LLM enrichment during upload.
 doc_agent = DocumentAgent(
     output_dir=PROCESSED_DIR,
     compute_embeddings=False,  # ToSStore creates the searchable vectors.
-    use_llm=False if chat_backend() == "openai_compatible" else None,
+    use_llm=os.getenv("DOCUMENT_AGENT_USE_LLM", "").strip().lower() in {"1", "true", "yes"},
 )
 store = ToSStore(storage_dir=DATA_DIR)
 _rag_graph = None
@@ -208,10 +212,21 @@ def get_document_json(doc_id: str = Query(..., min_length=1)) -> JSONResponse:
         raise HTTPException(status_code=404, detail=f"Документ {doc_id!r} не найден.")
 
     saved_path = matching_docs[0].metadata.get("json_path", "")
-    if saved_path and Path(saved_path).is_file():
+    candidate_path = Path(saved_path) if saved_path else None
+    if not (candidate_path and candidate_path.is_file()):
+        # Resolve relative to local PROCESSED_DIR when data/ was moved across machines/OS (e.g. Windows -> Colab Linux).
+        m0_path = matching_docs[0].metadata
+        local_candidate = doc_agent._target_json_path(
+            m0_path.get("company", ""),
+            m0_path.get("document", ""),
+            m0_path.get("version", ""),
+        )
+        if local_candidate.is_file():
+            candidate_path = local_candidate
+    if candidate_path and candidate_path.is_file():
         import json
 
-        return JSONResponse(content=json.loads(Path(saved_path).read_text(encoding="utf-8")))
+        return JSONResponse(content=json.loads(candidate_path.read_text(encoding="utf-8")))
 
     # Fallback reconstruction for legacy documents indexed before JSON export
     matching_docs.sort(key=lambda d: d.metadata.get("chunk_index", 0))
@@ -287,7 +302,7 @@ def upload_document(
             "stats": pkg.stats.model_dump(),
             **summary,
         }
-    except (EmptyFileError, FileDataError) as exc:
+    except _PDF_ERRORS as exc:
         raise HTTPException(
             status_code=400,
             detail="Не удалось прочитать PDF. Проверьте, что файл открывается, или загрузите текстовую версию.",

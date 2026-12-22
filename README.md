@@ -211,7 +211,9 @@ Add `--share` (or run `.\share_public.ps1`) to automatically open a temporary pu
 
 ---
 
-## 6. Run on Google Colab (T4 GPU)
+## 6. Run on Google Colab (T4 / L4 / A100 GPU)
+
+By default `LOCAL_LLM_BACKEND=huggingface` (`Qwen/Qwen3-4B` + `Qwen/Qwen3-Embedding-0.6B`), so Colab works out-of-the-box without a `.env` file:
 
 ```python
 !pip install -q -r requirements.txt
@@ -226,4 +228,20 @@ time.sleep(3)
 
 from google.colab import output
 output.serve_kernel_port_as_window(8000)
+```
+
+To run the full benchmark suite on Colab GPU:
+
+```python
+# 1. Calibrate abstention threshold
+!python -m compliance_rag.retriever_agent.calibrate --apply
+
+# 2. Run 3-way ablation benchmark (30 questions: baseline vs no_critic vs full_agentic)
+!python -m eval.run_evaluation --modes baseline no_critic full_agentic --dataset compliance_rag/critic_agent/benchmark.json --output-dir eval/results --seed 42
+
+# 3. Run Critic standalone benchmark (12 cases)
+!python -m compliance_rag.critic_agent.benchmark_runner --run --output eval/results/critic_report.json
+
+# 4. Run LegalBench-RAG-mini (PrivacyQA)
+!python -m eval.run_legalbench_rag
 ```

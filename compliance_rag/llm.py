@@ -58,17 +58,25 @@ class LLMConfigurationError(ValueError):
 
 
 def chat_backend() -> str:
-    return os.getenv("LOCAL_LLM_BACKEND", "openai_compatible").strip().lower()
+    return os.getenv("LOCAL_LLM_BACKEND", "huggingface").strip().lower()
 
 
 def chat_model_name(backend: str) -> str:
-    default = {"ollama": "qwen3:4b", "huggingface": "Qwen/Qwen3-4B"}.get(backend, "")
+    default = {
+        "ollama": "qwen3:4b",
+        "huggingface": "Qwen/Qwen3-4B",
+        "openai_compatible": "Qwen/Qwen3-4B",
+    }.get(backend, "")
     return os.getenv("LOCAL_LLM_MODEL", "").strip() or default
 
 
 def embedding_backend() -> str:
-    default = "ollama" if chat_backend() == "ollama" else "huggingface"
-    return os.getenv("LOCAL_EMBED_BACKEND", default).strip().lower()
+    explicit = os.getenv("LOCAL_EMBED_BACKEND", "").strip().lower()
+    if explicit:
+        return explicit
+    if chat_backend() == "ollama" or os.getenv("OLLAMA_BASE_URL", "").strip():
+        return "ollama"
+    return "huggingface"
 
 
 def embedding_model_name(backend: str) -> str:
@@ -80,37 +88,61 @@ def embedding_model_name(backend: str) -> str:
 def get_llm(
     model_name: str | None = None,
     backend: str | None = None,
-    max_new_tokens: int = 768,
+    max_new_tokens: int | None = None,
 ) -> BaseChatModel:
-    """Load the shared chat client once for all graph nodes."""
+    """Load the shared chat client once for all graph nodes.
+
+    Env vars:
+      LOCAL_LLM_BACKEND: "huggingface" (default, works out-of-the-box on Google Colab GPU/CPU)
+                         | "ollama" | "openai_compatible" (vLLM/SGLang on Colab or cloud APIs)
+      LOCAL_LLM_MODEL:   Model id (e.g. "Qwen/Qwen3-4B", "qwen3:4b", "openai/gpt-4.1-mini")
+      LLM_BASE_URL:      OpenAI-compatible base URL (default "http://127.0.0.1:8000/v1")
+      LLM_API_KEY:       API key (defaults to "local" for localhost/trycloudflare servers)
+      LLM_MAX_TOKENS:    Max output tokens (default 4096 for ollama, 2048 for openai_compatible, 768 for huggingface)
+      OLLAMA_THINK:      Enable Qwen3 thinking/reasoning on Ollama ("true" by default; set "0"/"false"/"no" to disable)
+      OLLAMA_NUM_CTX:    Context window for Qwen3 on Ollama (default 8192)
+    """
     backend = (backend or chat_backend()).strip().lower()
     chosen = model_name or chat_model_name(backend)
+    if max_new_tokens is None:
+        env_max = os.getenv("LLM_MAX_TOKENS", "").strip()
+        if env_max.isdigit() and int(env_max) > 0:
+            max_new_tokens = int(env_max)
+        elif backend == "ollama":
+            max_new_tokens = 4096
+        elif backend == "openai_compatible":
+            max_new_tokens = 2048
+        else:
+            max_new_tokens = 768
 
     if backend == "openai_compatible":
         from langchain_openai import ChatOpenAI
 
-        base_url = os.getenv("LLM_BASE_URL", "").strip().rstrip("/")
-        api_key = os.getenv("LLM_API_KEY", "").strip()
+        base_url = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8000/v1").strip().rstrip("/")
+        try:
+            url = urlsplit(base_url)
+            valid_url = (
+                url.scheme in {"http", "https"} and bool(url.hostname)
+                and url.username is None and not url.query and not url.fragment
+                and not url.path.rstrip("/").endswith("/chat/completions")
+            )
+        except ValueError:
+            url = None
+            valid_url = False
+        if not valid_url or url is None:
+            raise LLMConfigurationError("Укажи базовый адрес API в LLM_BASE_URL, например https://провайдер/v1.")
+
+        host = (url.hostname or "").lower()
+        is_local_or_tunnel = host in {"127.0.0.1", "localhost", "::1"} or host.endswith(".trycloudflare.com")
+        api_key = os.getenv("LLM_API_KEY", "").strip() or ("local" if is_local_or_tunnel else "")
         missing = [
             name for name, value in (
-                ("LLM_BASE_URL", base_url),
                 ("LOCAL_LLM_MODEL", chosen),
                 ("LLM_API_KEY", api_key),
             ) if not value
         ]
         if missing:
             raise LLMConfigurationError("Заполни настройки API в .env — " + ", ".join(missing) + ".")
-        try:
-            url = urlsplit(base_url)
-            valid_url = (
-                url.scheme in {"http", "https"} and url.hostname
-                and url.username is None and not url.query and not url.fragment
-                and not url.path.rstrip("/").endswith("/chat/completions")
-            )
-        except ValueError:
-            valid_url = False
-        if not valid_url:
-            raise LLMConfigurationError("Укажи базовый адрес API в LLM_BASE_URL, например https://провайдер/v1.")
         return ChatOpenAI(
             model=chosen,
             base_url=base_url,
@@ -126,24 +158,19 @@ def get_llm(
 
         base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
         if "qwen3" in chosen.lower():
-            class _NoThinkChatOllama(ChatOllama):
-                def _chat_params(self, messages: list[Any], stop: list[str] | None = None, **kwargs: Any) -> dict[str, Any]:
-                    params = super()._chat_params(messages, stop=stop, **kwargs)
-                    params["think"] = False
-                    msgs = params.get("messages") or []
-                    for msg in reversed(msgs):
-                        if msg.get("role") == "user" and isinstance(msg.get("content"), str):
-                            if "/no_think" not in msg["content"]:
-                                msg["content"] = f"{msg['content']}\n/no_think"
-                            break
-                    return params
-
-            return _NoThinkChatOllama(
+            think_env = os.getenv("OLLAMA_THINK", "true").strip().lower()
+            use_thinking = think_env not in {"0", "false", "no"}
+            raw_ctx = os.getenv("OLLAMA_NUM_CTX", "8192").strip()
+            num_ctx = int(raw_ctx) if raw_ctx.isdigit() and int(raw_ctx) > 0 else 8192
+            return ChatOllama(
                 model=chosen,
                 base_url=base_url,
-                temperature=0,
+                temperature=0.6,
+                top_p=0.95,
+                top_k=20,
+                num_ctx=num_ctx,
                 num_predict=max_new_tokens,
-                reasoning=False,
+                reasoning=use_thinking,
             )
         return ChatOllama(
             model=chosen,
